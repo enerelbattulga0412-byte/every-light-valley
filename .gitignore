@@ -5,3 +5,7 @@ __pycache__/
 .env.*
 *.mp4
 still_*.png
+
+# private: the notes and the address of the sheet
+sheet_link.txt
+save.json*

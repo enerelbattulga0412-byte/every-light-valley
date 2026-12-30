@@ -31,13 +31,30 @@ python main.py
 
 The opening flight brings you down to the river, then you travel by yourself, like in a video game:
 
-- **hold the left button** go forward, steer with the mouse (hold longer to run) · **hold the right button** go back
-- **move the mouse** look around · **wheel** rise into the air / come down
-- **click a flower** walk to it · **click the water** rings and flowers
-- **bar at the bottom** time of day · **round button** watch the whole flight again
-- keys, if you like: **W A S D**, **Shift** run
+- **hold the left button** fly forward, steer with the mouse (hold longer = faster) · **hold the right button** go back
+- **move the mouse** look around · **wheel** rise / come down
+- **click** a glowing lotus, a stone lantern, a rare flower or a season gate: the fairy goes there
+- **top left corner** read the Google Sheet again · **bottom edge** time of day, and a round button for the opening flight
+- keys, if you like: **W A S D** or arrows, **Shift** faster, **R** read the sheet, **M** sound
 
 **Space** pause · **F** fullscreen · **Esc** close
+
+## 2027: the year inside the valley
+The Google Sheet «2027 Өөрийгөө туршиж үзэх жил» is the save file. The game only reads it.
+
+| In the sheet | In the valley |
+|---|---|
+| `Өдрүүд`: «Хийсэн» ticked | one more of the 90 stone lanterns up the hill is lit |
+| `Өдрүүд`: «Тэмдэглэл» written | a glowing lotus on the river; come close to read it |
+| `Хүслүүд`: «Биелсэн» ticked | a bright star, a falling star at night and a rare flower |
+| more than 3 days without a word | the light slowly fades |
+| a new day arrives | light comes down on its lantern, a butterfly leads you there |
+
+Four gates on the left bank open the four seasons. Try it with made-up days: `python main.py --demo`
+
+**Connect the sheet (once):** in the sheet open Extensions → Apps Script, paste `sheet_link.gs`, then Deploy → New deployment → Web app,
+*Execute as: Me*, *Who has access: Anyone*. Save the address that ends in `/exec` in a file called `sheet_link.txt` next to `main.py`.
+Anyone who has that address can read your notes, so keep it to yourself. `sheet_link.txt` and `save.json` are in `.gitignore`.
 
 Slow laptop? Lower the numbers in `QUALITY` at the top of `valley.py` (grass and flowers first).
 
@@ -49,6 +66,9 @@ python render.py 5.5 10.0     # stills at those seconds
 (needs `ffmpeg` installed for the video)
 
 ## Files
+- `story.py`: lanterns, letters, wishes, gates, fairy, butterfly
+- `diary.py`: reads the sheet and keeps the last copy · `sheet_link.gs`: the script for the sheet
+- `sound.py`: river, wind and bells, made from numbers
 - `valley.py` — the whole world: land, river, camera journey, shaders
 - `main.py` — opens the window
 - `render.py` — saves video / stills

@@ -13,6 +13,7 @@ import math, os
 import numpy as np
 import moderngl
 from PIL import Image
+import story
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, "assets")
@@ -130,7 +131,7 @@ def off_landings(x, z):
         c, out, along = bank_frame(lz, side); dx, dz = x - c[0], z - c[2]
         a, b = dx * out[0] + dz * out[2], dx * along[0] + dz * along[2]
         keep &= ~((a > 5) & (a < 11.9) & (np.abs(b) < 1.9))
-    return keep
+    return keep & story.keep_clear(x, z, river_x)                    # nor the lantern path, nor a season gate
 
 
 # the journey, written along the river: (time, distance down the valley z, sideways offset, height, look ahead, look up/down)
@@ -204,6 +205,7 @@ COMMON = """
 uniform sampler2D sky_tex;
 uniform vec3 sun_dir; uniform float dusk; uniform float time; uniform vec3 cam_pos;
 uniform vec3 tint, key, sun_at, moon_at; uniform float night, day, sky_shift, morning;      // the time of day
+uniform vec3 air, water_tint; uniform float snow, autumn;      // the season
 float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
   return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
@@ -245,7 +247,7 @@ vec3 sky(vec3 d){
     n += vec3(0.07, 0.08, 0.15) * cl * smoothstep(0.02, 0.2, up) * (0.5 + pow(m, 8.0) * 2.0);
     c = mix(c, n, night);
   }
-  return c;
+  return c * air;
 }
 float hash3(vec3 p){ p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
 // what only the sky itself shows: the stars, the moon, the sun of the day
@@ -283,7 +285,11 @@ vec3 fog(vec3 c, vec3 wp){
   return mix(c, fc, clamp(f + mist, 0.0, 1.0));
 }
 // every lit surface: painted for the sunset, tinted for the hour, then the mist
-vec3 apply_fog(vec3 c, vec3 wp){ return fog(c * tint, wp); }
+vec3 apply_fog(vec3 c, vec3 wp){
+  float leaf = max(c.g - max(c.r * 0.85, c.b), 0.0);                                  // whatever is green follows the season
+  c += leaf * (snow * vec3(2.6, 1.7, 3.0) + autumn * vec3(2.6, 0.1, -0.2));
+  return fog(c * tint, wp);
+}
 """
 
 SKY_VS = "#version 330\nin vec2 in_pos; out vec2 ndc; void main(){ ndc = in_pos; gl_Position = vec4(in_pos, 0.9999, 1.0); }"
@@ -316,6 +322,8 @@ void main(){
   vec3 rock = mix(vec3(0.28, 0.22, 0.34), vec3(0.45, 0.36, 0.46), fine);
   vec3 alb = mix(grass, rock, smoothstep(0.25, 0.5, slope + 0.15 * nz));
   alb = mix(alb, vec3(1.0, 0.9, 0.93), smoothstep(52.0, 64.0, wp.y + 8.0 * nz) * (1.0 - smoothstep(0.55, 0.8, slope)));   // snow
+  alb = mix(alb, vec3(0.86, 0.90, 1.0), snow * smoothstep(0.30, 0.62, nz + 0.25 * fine) * (1.0 - smoothstep(0.35, 0.6, slope)) * smoothstep(0.1, 0.5, wp.y) * 0.85);
+  alb = mix(alb, mix(vec3(0.62, 0.30, 0.08), vec3(0.80, 0.52, 0.14), fine), autumn * 0.6 * (1.0 - smoothstep(0.25, 0.5, slope)));
   float bed = 1.0 - smoothstep(-0.4, 0.2, wp.y);
   alb = mix(alb, mix(vec3(0.30, 0.27, 0.20), vec3(0.55, 0.48, 0.36), smoothstep(0.5, 0.8, noise(wp.xz * 3.0))), bed);
   // backlit by the sunset: soft wrap light, lavender sky fill, golden rim on every crest
@@ -340,7 +348,8 @@ void main(){
   if (clip_below > 0.5 && wp.y < -0.05) discard;
   vec3 n = normalize(nrm); vec3 v = normalize(cam_pos - wp);
   float wrap = pow(clamp(dot(n, sun_dir) * 0.5 + 0.5, 0.0, 1.0), 2.0);
-  vec3 c = col * (vec3(0.42, 0.34, 0.52) * (0.6 + 0.4 * n.y) + vec3(1.0, 0.66, 0.42) * wrap * 0.6) * (1.0 - 0.5 * dusk);
+  vec3 alb = mix(col, vec3(0.80, 0.86, 0.98), snow * smoothstep(0.35, 0.60, n.y + 0.25 * (noise(wp.xz * 2.0 + wp.y) - 0.5)) * 0.75);
+  vec3 c = alb * (vec3(0.42, 0.34, 0.52) * (0.6 + 0.4 * n.y) + vec3(1.0, 0.66, 0.42) * wrap * 0.6) * (1.0 - 0.5 * dusk);
   c += vec3(1.0, 0.58, 0.3) * pow(1.0 - abs(dot(n, v)), 3.0) * max(dot(-v, sun_dir), 0.0) * 0.9;
   frag = vec4(apply_fog(c, wp), 1.0);
 }
@@ -435,7 +444,7 @@ void main(){
   vec3 R = cam_right, U = cam_up;
   if (kind == 0) {                // lotus: stands upright on the water
     U = vec3(0.0, 1.0, 0.0); R = normalize(vec3(cam_right.x, 0.0, cam_right.z)); ang = 0.0;
-    p.y += 0.04 * sin(time * 1.2 + ph * 6.0);
+    p.y += 0.04 * sin(time * 1.2 + ph * 6.0); glow = i_p.w;
   } else if (kind == 1) {         // cherry blossom
     p += 0.06 * vec3(sin(time * 1.1 + ph * 9.0), cos(time * 0.9 + ph * 7.0), 0.0);
     ang += sin(time + ph * 5.0) * 0.3;
@@ -449,6 +458,11 @@ void main(){
     p += vec3(sin(time * 0.7 + ph * 13.0) * 1.5 + fall * 0.4, -fall, cos(time * 0.5 + ph * 9.0) * 0.8);
     ang = time * (1.0 + ph) + ph * 6.0;
     R *= abs(sin(time * 2.0 + ph * 8.0)) * 0.7 + 0.3;
+  }
+  else if (kind >= 4) {           // story.py: 4 = lantern on its stone, 6 = the fairy, 7 = wings; i_p.w = how much it shines
+    glow = i_p.w;
+    if (kind == 4) { U = vec3(0.0, 1.0, 0.0); R = normalize(vec3(cam_right.x, 0.0, cam_right.z)); }
+    if (kind == 7) R *= 0.55 + 0.45 * sin(time * 15.0 + ph * 9.0);
   }
   float c = cos(ang), s = sin(ang);
   vec2 q = vec2(c * in_corner.x - s * in_corner.y, s * in_corner.x + c * in_corner.y);
@@ -470,6 +484,15 @@ void main(){
     frag = vec4(c * a + vec3(1.0, 0.55, 0.25) * halo, a);
     return;
   }
+  if (kind == 4) {
+    if (t.a < 0.05) discard;
+    vec3 off = apply_fog(vec3(dot(t.rgb, vec3(0.30))) * vec3(0.62, 0.56, 0.66), wp);
+    frag = vec4(mix(off, t.rgb * (1.35 + 0.12 * sin(time * 5.0 + ph * 30.0)), glow) * t.a, t.a); return;
+  }
+  if (kind >= 6) {
+    if (t.a < 0.03) discard;
+    float a = t.a * glow; frag = vec4(t.rgb * (kind == 6 ? 0.98 : 1.15) * mix(vec3(1.0), tint, 0.25) * a, a * (kind == 6 ? 1.0 : 0.75)); return;
+  }
   if (t.a < 0.35) discard;
   float gold = 0.0;
   if (kind == 0) {
@@ -482,7 +505,8 @@ void main(){
     gold = edge * 1.1 + sweep * 0.55 * t.a + spark * 1.6;
   }
   vec3 c = (t.rgb * (kind == 1 ? 1.0 : 0.9) + vec3(1.0, 0.55, 0.4) * 0.05) * (1.0 - 0.45 * dusk);
-  if (kind == 3) c *= 1.2;
+  if (kind == 3) c = mix(mix(c * 1.2, vec3(1.15, 1.2, 1.3), snow), dot(c, vec3(0.4)) * vec3(1.7, 0.75, 0.18), autumn);      // petals, snowflakes or leaves
+  if (kind == 0) c += t.rgb * glow * vec3(0.95, 0.75, 0.85);                                          // a lotus that holds a letter
   c += vec3(1.0, 0.78, 0.38) * gold * 1.4;
   frag = vec4(apply_fog(c, wp), 1.0);
 }
@@ -601,7 +625,7 @@ void main(){
   vec3 bed = seabed(hit) * (0.40 + 2.6 * cst) * vec3(1.12, 0.95, 0.82);
   vec3 body = bed * exp(-vec3(0.50, 0.11, 0.07) * path);
   body += mix(vec3(0.10, 0.60, 0.58), vec3(0.04, 0.24, 0.36), 1.0 - exp(-0.09 * path)) * (1.0 - exp(-0.20 * path)) * 0.85;
-  body *= (1.0 - 0.5 * dusk) * tint;
+  body *= (1.0 - 0.5 * dusk) * tint * water_tint;
 
   // the sunset on top of it
   vec3 r = texture(refl, st + n.xz * 0.6 * vec2(0.6, 1.0)).rgb * 0.85;
@@ -831,11 +855,12 @@ void main(){ vec2 d = (light - uv) / 40.0; vec2 p = uv; vec3 s = vec3(0.0); floa
 """
 FINAL_FS = """
 #version 330
-in vec2 uv; uniform sampler2D scene, bloom1, bloom2, rays; uniform float time, cloud_in, fade_in, ray_amt; uniform vec3 cloud_col; out vec4 frag;
+in vec2 uv; uniform sampler2D scene, bloom1, bloom2, rays; uniform float time, cloud_in, fade_in, ray_amt, flash; uniform vec3 cloud_col; out vec4 frag;
 void main(){
   vec3 c = texture(scene, uv).rgb; if (any(isnan(c))) c = vec3(0.5, 0.3, 0.35);
   c += texture(bloom1, uv).rgb * 0.35 + texture(bloom2, uv).rgb * 0.45 + texture(rays, uv).rgb * ray_amt;
   c = mix(c, cloud_col, cloud_in);
+  c += vec3(1.0, 0.86, 0.62) * flash * (0.35 + 0.65 * uv.y);
   c = c / (1.0 + c * 0.38) * 1.12;                                // soft film curve, highlights roll off gently
   c = pow(c, vec3(1.05, 1.0, 0.98));
   vec2 d = uv - 0.5; c *= 1.0 - 0.42 * dot(d * vec2(1.1, 0.85), d * vec2(1.1, 0.85));
@@ -878,6 +903,7 @@ class Valley:
         self._build_air_life(q, hat)
         self._build_shore(q, hat)
         self._build_fairy_flowers(hat)
+        self.story = story.Story(self, globals())
         self.solid = np.array(self.blocks, "f8")
         v = np.array([[-900, 0, -900], [900, 0, -900], [-900, 0, 900], [900, 0, 900]], "f4")
         self.cloud = ctx.vertex_array(self.p_cloud, [(self._ibuf(v), "3f", "in_pos")])
@@ -908,7 +934,7 @@ class Valley:
     def _build_pines(self, n, hat):
         z = rng.uniform(Z1 + 40, Z0, n * 3); off = rng.uniform(16, 110, n * 3) * rng.choice([-1, 1], n * 3)
         x = river_x(z) + off; y = hat(x, z)
-        keep = (y > 1.5) & (y < 70); x, z, y = x[keep][:n], z[keep][:n], y[keep][:n]
+        keep = (y > 1.5) & (y < 70) & story.keep_clear(x, z, river_x, 3.6); x, z, y = x[keep][:n], z[keep][:n], y[keep][:n]
         ang = np.linspace(0, 2 * np.pi, 10)[:-1]; verts = []
         for xi, yi, zi in zip(x, y, z):
             hgt = rng.uniform(6, 14); rad = hgt * rng.uniform(0.2, 0.26); self.blocks.append((xi, zi, rad + 0.35, hgt * 0.9))
@@ -926,7 +952,9 @@ class Valley:
         zz = np.arange(-20, -330, -17.0) + rng.uniform(-5, 5, 19)
         for k, z in enumerate(zz):
             side = 1 if k % 2 else -1
-            x = rx(z) + side * rng.uniform(11, 19); y = float(hat(np.float32(x), np.float32(z)))
+            x = rx(z) + side * rng.uniform(11, 19)
+            while not story.keep_clear(x, z, river_x, 1.2): x += side * 0.5             # make room for the path and the gates
+            y = float(hat(np.float32(x), np.float32(z)))
             hgt = rng.uniform(5.5, 7.5); ends = []; self.blocks.append((x, z, 0.75, 5.0))
 
             def limb(a, b, r0, r1):
@@ -1070,7 +1098,7 @@ class Valley:
         for i in range(q["oleanders"]):
             z = -20 - 290 * (i + R.uniform(0.1, 0.9)) / q["oleanders"]; side = 1 if i % 2 else -1
             c, out, _ = bank_frame(z, side); p = c + out * R.uniform(9.2, 11.5)
-            if not off_landings(np.array([p[0], p[0] - 1.2, p[0] + 1.2]), np.array([p[2], p[2] - 1.2, p[2] + 1.2])).all(): continue
+            if not off_landings(np.array([p[0], p[0] - 1.2, p[0] + 1.2]), np.array([p[2], p[2] - 1.2, p[2] + 1.2])).all() or not story.keep_clear(p[0], p[2], river_x, 2.4): continue
             size = R.uniform(1.25, 1.95); y0 = at(p[0], p[2]); self.blocks.append((p[0], p[2], 1.15 * size + 0.4, 1.7 * size))
             for k in range(int(150 * size)):
                 flower = k % 5 < 2; d = R.normal(0, 1, 3); d /= np.linalg.norm(d); d[1] = abs(d[1])
@@ -1168,7 +1196,9 @@ class Valley:
         self.blossoms.render(moderngl.TRIANGLE_STRIP, instances=self.blossom_n)
         f = self.p_fairy; f["cam_right"].value = tuple(R); f["cam_up"].value = tuple(U); f["blink"].value = BLINK_SPEED; f["tex"].value = 0; f["stem"].value = 0.0
         self.tex["fairy"].use(0); self.fairy.render(moderngl.TRIANGLES, instances=self.rim_n if reflection else self.fairy_n)
+        if reflection: self.story.draw_solid(True)
         if not reflection:
+            self.story.draw_solid(False)
             f["stem"].value = 1.0; self.fairy_stem.render(moderngl.TRIANGLE_STRIP, instances=self.fairy_stems)
             self.grass.render(moderngl.TRIANGLES, vertices=3, instances=self.grass_n)
             self.tex["cosmos"].use(0); self.p_flower["tex"].value = 0
@@ -1193,6 +1223,7 @@ class Valley:
         px = (self.H * (0.5 if reflection else 1.0)) / (2 * math.tan(math.radians(self.fov / 2)))
         self.p_glow["px_scale"].value = px
         self.fireflies.render(moderngl.POINTS, vertices=self.firefly_n)
+        self.story.draw_light(reflection, cam, px)
         # flowers that jumped out of the water where it was touched
         ctx.disable(moderngl.BLEND); self.tex["fairy"].use(0)
         for p, s, _, flowers in self.touches:
@@ -1234,11 +1265,16 @@ class Valley:
         """a ring on the water, without flowers: the wake we leave behind"""
         self.touches = ([(np.array([x, 0.0, z]), self.now, True, False)] + self.touches)[:6]
 
+    def ray(self, x, y):
+        """the line of sight through x, y (-1..1 across the picture, y up): where it starts and which way it goes"""
+        cam, inv = self.last
+        a, b = inv @ np.array([x, y, -1, 1]), inv @ np.array([x, y, 1, 1]); d = b[:3] / b[3] - a[:3] / a[3]
+        return cam, d / np.linalg.norm(d)
+
     def click(self, x, y):
         """touch the world at x, y (-1..1 across the picture, y up). Returns what was touched (water, ground or air) and where"""
         if self.last is None: return None, None
-        cam, inv = self.last
-        a, b = inv @ np.array([x, y, -1, 1]), inv @ np.array([x, y, 1, 1]); d = b[:3] / b[3] - a[:3] / a[3]; d /= np.linalg.norm(d)
+        cam, d = self.ray(x, y)
         k = np.arange(0.6, 160, 0.25)[:, None]; ray = cam + d * k; g = self.hat(ray[:, 0].astype("f4"), ray[:, 2].astype("f4"))
         under = np.nonzero(ray[:, 1] < np.where(g > 0.1, g + 0.7, 0))[0]          # the bank is as high as its flowers
         i = under[0] if len(under) else 85                                      # nothing there: about 20 metres away in the air
@@ -1270,7 +1306,7 @@ class Valley:
             cam = (cam * (1 - k) + spot * k + np.array([0, arc * math.sin(math.pi * k), 0])).astype("f4")
             cam[1] = max(cam[1], self.floor(cam[0], cam[2]) + 0.45)
             tgt = cam + np.array([math.sin(az) * math.cos(el), math.sin(el), -math.cos(az) * math.cos(el)], "f4") * 10
-        self.light = light_at(HOUR if hour is None else hour); key_dir = np.array(self.light["sun_dir"], "f4")
+        self.light = self.story.uniforms(light_at(HOUR if hour is None else hour)); key_dir = np.array(self.light["sun_dir"], "f4")
         if clock is not None: t = clock
         self.now, self.fov = t, fov; self.proj = perspective(fov, self.W / self.H, 0.1, 1400.0)
         view = look_at(cam, tgt, roll); vp = self.proj @ view; self.last = (cam, np.linalg.inv(vp.astype("f8")))
@@ -1301,7 +1337,7 @@ class Valley:
         self.scene_t.use(0); self.q1[0].use(1); self.q2[0].use(2); self.rt.use(3)
         f = self.p_final
         f["scene"].value, f["bloom1"].value, f["bloom2"].value, f["rays"].value = 0, 1, 2, 3
-        f["time"].value = t; f["ray_amt"].value = ray_amt
+        f["time"].value = t; f["ray_amt"].value = ray_amt; f["flash"].value = self.story.flash
         f["cloud_in"].value = 0.85 * max(0.0, 1 - abs(cam[1] - 90) / 9) ** 1.5 if cam[1] > 78 else 0.0
         f["cloud_col"].value = tuple(a * min(b, 1.15) for a, b in zip((1.0, 0.8, 0.78), self.light["tint"]))
         f["fade_in"].value = min(1.0, 0.55 + t / 0.5)

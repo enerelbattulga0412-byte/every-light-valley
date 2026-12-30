@@ -11,17 +11,21 @@ The opening flight brings you down to the river, then the valley is yours:
     move the mouse         = look around (near the edge of the window you keep turning)
     wheel                  = rise into the air / come down again
     click a flower         = walk to it by yourself          click the water = rings and flowers
-    bar at the bottom      = time of day: sunrise, day, sunset, moon and stars
-    round button           = watch the whole flight again
+    click a glowing lotus, a stone lantern or a season gate = go there
+    top left corner        = read the Google Sheet again (also R)
+    move to the bottom     = time of day, and a round button to watch the whole flight again
 
-Keys (not needed):  W A S D / arrows = walk    Shift = run    Space = pause    F = fullscreen    Esc = close
+Keys (not needed):  W A S D / arrows = fly    Shift = faster    R = read the sheet    M = sound    Space = pause    F = fullscreen    Esc = close
+
+    python main.py --demo  = try it with made-up days (R lights the next lantern)
 
 Live: save valley.py or a picture in assets/ and the open window updates itself, at the same moment.
 """
-import array, glob, math, os, traceback, types
+import array, datetime, glob, importlib, math, os, sys, time, traceback, types
 import pygame
 import moderngl
-import valley
+import diary, story, valley
+from sound import Sound
 
 W, H = 600, 750          # window size (the world is drawn at 1080 x 1350 inside it)
 INTRO = 6.4              # the opening flight hands over to you at this second of the journey
@@ -29,7 +33,7 @@ WALK, RUN = 4.2, 8.5     # metres per second
 TURN = 80.0              # how fast you turn, in degrees per second
 BAR = 58                 # height of the time bar, in pixels
 
-pygame.init()
+pygame.mixer.pre_init(44100, -16, 2, 1024); pygame.init()
 pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MAJOR_VERSION, 3)
 pygame.display.gl_set_attribute(pygame.GL_CONTEXT_MINOR_VERSION, 3)
 pygame.display.gl_set_attribute(pygame.GL_CONTEXT_PROFILE_MASK, pygame.GL_CONTEXT_PROFILE_CORE)
@@ -53,7 +57,7 @@ quad = ctx.vertex_array(show, [(ctx.buffer(array.array('f', [-1, -1, 1, -1, -1, 
 def stamp():
     """when valley.py and the pictures were last saved"""
     out = {}
-    for f in [valley.__file__] + glob.glob(os.path.join(valley.ASSETS, "*.png")):
+    for f in [valley.__file__, story.__file__] + glob.glob(os.path.join(valley.ASSETS, "*.png")):
         try: out[f] = os.stat(f).st_mtime_ns
         except OSError: pass
     return out
@@ -63,9 +67,9 @@ def reload_world(old):
     """build the world again from the saved files; keep the old one if there is a mistake in them"""
     global valley
     try:
-        fresh = types.ModuleType("valley"); fresh.__file__ = valley.__file__     # a separate copy, so a mistake can't break the running one
+        importlib.reload(story); fresh = types.ModuleType("valley"); fresh.__file__ = valley.__file__     # a separate copy, so a mistake can't break the running one
         with open(valley.__file__, encoding="utf-8") as f: exec(compile(f.read(), valley.__file__, "exec"), fresh.__dict__)
-        new = fresh.Valley(ctx, 1080, 1350)
+        new = fresh.Valley(ctx, 1080, 1350); new.story.set_save(save, old.story.season); new.story.dim = new.story.dim_goal = old.story.dim_goal
         new.render(min(t, fresh.DURATION), canvas_fbo, wind, hour=hour)
         valley = fresh
         print("live: updated", flush=True)
@@ -79,8 +83,11 @@ def reload_world(old):
 SKY_STOPS = [(0, (16, 20, 52)), (4.6, (22, 28, 70)), (6.2, (236, 138, 120)), (8.5, (120, 178, 232)), (16.5, (112, 172, 232)),
              (18.8, (255, 160, 84)), (19.6, (222, 92, 122)), (21, (30, 32, 84)), (24, (16, 20, 52))]
 font = pygame.font.SysFont("helveticaneue,helvetica,arial,dejavusans", 15); small = pygame.font.SysFont("helveticaneue,helvetica,arial,dejavusans", 13)
+note_font = pygame.font.SysFont("georgia,timesnewroman,dejavuserif", 18)
 HINTS = {"tour": "Дарвал удирдлага танд шилжинэ",
-         "free": "Дарж барих: явах  ·  Гүйлгэх: нисэх, буух  ·  Цэцэг дээр дарах: очих",
+         "free": "Дарж барих: нисэх  ·  Гүйлгэх: дээш, доош  ·  Гэрэлтэй зүйл дээр дарах: очих",
+         "reading": "Google Sheet уншиж байна…", "same": "Шинэ тэмдэглэл алга", "nolink": "Google Sheet холбогдоогүй байна (README-г үзнэ үү)",
+         "error": "Google Sheet уншигдсангүй, сүүлийн хуулбарыг харуулж байна", "guide": "Эрвээхэйг дагаарай",
          "paused": "Зогссон  ·  Space: үргэлжлүүлэх"}
 overlay = {"tex": None, "key": None}
 
@@ -94,11 +101,47 @@ def sky_colour(h):
     return SKY_STOPS[0][1]
 
 
+def wrap(text, face, width, most=3):
+    """break a note into lines that fit"""
+    lines, now = [], ""
+    for word in text.split():
+        while face.size(word)[0] > width: word = word[:-1]
+        if now and face.size(now + " " + word)[0] > width: lines.append(now); now = word
+        else: now = (now + " " + word).strip()
+    lines.append(now)
+    if len(lines) > most: lines = lines[:most]; lines[-1] = lines[-1][:-1].rstrip(" .,") + "…"
+    return lines
+
+
+def tale(what):
+    """the words that belong to a letter, a lantern or a wish: (small line, big line)"""
+    kind, k = what; day = lambda d: f"{d:%Y-%m-%d}"
+    if kind == "wish": _, text, note, _ = world.story.wishes[k]; return "Биелсэн хүсэл", text + (". " + note if note else "")
+    if k in world.story.days: d, done, note = world.story.days[k]; return day(d) + f"  ·  {k + 1} дэх өдөр", note or "Энэ өдрийн дэнлүү ассан."
+    d = datetime.date(diary.YEAR, world.story.season * 3 + 1, 1) + datetime.timedelta(days=k)
+    return day(d) + f"  ·  {k + 1} дэх өдөр", "Энэ дэнлүү өдрөө хүлээж байна." if d >= datetime.date.today() else "Энэ дэнлүү асаагүй ч зам үргэлжилсээр байна."
+
+
+def draw_story(s, ww, wh):
+    """top left: where we are in the year.  Bottom: the note the fairy is reading"""
+    if near > 0.5:
+        text = f"{diary.YEAR}  •  {diary.ROMAN[world.story.season]} Улирал  •  {int(world.story.lit_goal.sum())}/{diary.LAMPS}"
+        for c, o in (((10, 8, 24), 1), ((255, 244, 226), 0)): s.blit(font.render(text, True, c), (44 + o, 20 + o))
+        s.blit(icon, (14, 14))
+    if story_alpha > 0.02 and told:
+        small_line, big = tale_text; w = min(ww - 48, 520); lines = wrap(big, note_font, w - 48); h = 46 + 26 * len(lines); shown = int(told_age * 45)
+        box = pygame.Surface((w, h), pygame.SRCALPHA); pygame.draw.rect(box, (14, 10, 30, 178), box.get_rect(), border_radius=18); pygame.draw.rect(box, (255, 214, 150, 90), box.get_rect(), 1, border_radius=18)
+        box.blit(small.render(small_line, True, (255, 206, 140)), (24, 12))
+        for i, l in enumerate(lines): box.blit(note_font.render(l[:max(0, shown)], True, (255, 248, 238)), (24, 34 + 26 * i)); shown -= len(l)
+        box.set_alpha(int(255 * story_alpha)); s.blit(box, ((ww - w) // 2, wh - BAR - 18 - h))
+
+
 def draw_overlay(ww, wh, hint, alpha):
-    """time bar + hint; painted again only when something on it has changed"""
-    minutes = int(round(hour * 60)) % 1440; key = (ww, wh, minutes, hint, int(alpha * 20), touring)
+    """what is written on the glass; painted again only when something on it has changed"""
+    minutes = int(round(hour * 60)) % 1440
+    key = (ww, wh, minutes if bar_alpha > 0.02 else 0, hint, int(alpha * 20), touring, int(bar_alpha * 20), near > 0.5, world.story.season, int(world.story.lit_goal.sum()), told, int(story_alpha * 20), min(int(told_age * 45), 400) if told else 0)
     if key != overlay["key"]:
-        s = pygame.Surface((ww, wh), pygame.SRCALPHA); y = wh - BAR // 2; x0, x1 = bar_x(ww)
+        glass = pygame.Surface((ww, wh), pygame.SRCALPHA); draw_story(glass, ww, wh); s = pygame.Surface((ww, wh), pygame.SRCALPHA); y = wh - BAR // 2; x0, x1 = bar_x(ww)
         pygame.draw.rect(s, (12, 10, 26, 150), (8, wh - BAR + 6, ww - 16, BAR - 12), border_radius=16)
         s.blit(font.render(f"{minutes // 60:02d}:{minutes % 60:02d}", True, (255, 244, 232)), (24, y - 9))
         for x in range(x0, x1): pygame.draw.line(s, (*sky_colour((x - x0) / (x1 - x0) * 24), 255), (x, y - 5), (x, y + 5))
@@ -114,10 +157,11 @@ def draw_overlay(ww, wh, hint, alpha):
         bx = ww - 34; pygame.draw.circle(s, (255, 255, 255, 46), (bx, y), 15)                      # watch the flight / stop it
         if touring: pygame.draw.rect(s, (255, 244, 232), (bx - 5, y - 5, 11, 11), border_radius=2)
         else: pygame.draw.polygon(s, (255, 244, 232), [(bx - 4, y - 7), (bx - 4, y + 7), (bx + 8, y)])
+        s.set_alpha(int(255 * bar_alpha)); glass.blit(s, (0, 0)); s = glass
         if alpha > 0.02:
             txt = small.render(HINTS[hint], True, (255, 246, 238)); tw, th = txt.get_size()
             box = pygame.Surface((tw + 28, th + 14), pygame.SRCALPHA); pygame.draw.rect(box, (12, 10, 26, 160), box.get_rect(), border_radius=14); box.blit(txt, (14, 7))
-            box.set_alpha(int(255 * alpha)); s.blit(box, ((ww - tw - 28) // 2, 14))
+            box.set_alpha(int(255 * alpha)); s.blit(box, ((ww - tw - 28) // 2, 52))
         if overlay["tex"] is None or overlay["tex"].size != (ww, wh): overlay["tex"] = ctx.texture((ww, wh), 4)
         overlay["tex"].write(pygame.image.tobytes(s, "RGBA")); overlay["key"] = key
     ctx.enable(moderngl.BLEND); ctx.blend_func = moderngl.SRC_ALPHA, moderngl.ONE_MINUS_SRC_ALPHA
@@ -126,6 +170,12 @@ def draw_overlay(ww, wh, hint, alpha):
 
 
 # ───────────────────────────── state ─────────────────────────────
+DEMO = "--demo" in sys.argv
+reader, sound = diary.Reader(), Sound()
+save = diary.demo() if DEMO else diary.cached()
+icon = pygame.transform.smoothscale(pygame.image.load(os.path.join(valley.ASSETS, "lantern.png")).convert_alpha(), (26, 26))
+bar_alpha, story_alpha, told, told_age, tale_text = 1.0, 0.0, None, 0.0, ("", "")      # the time bar; the note on the screen
+route, next_read, demo_days = [], 0.0, 34
 clock = pygame.time.Clock()
 seen, changed, next_check = stamp(), False, 0
 t, paused, running = 0.0, False, True
@@ -156,6 +206,46 @@ def picture_pos(p):
     return (p[0] - ww / 2) / (540 * s), -(p[1] - wh / 2) / (675 * s)
 
 
+def now_season():
+    """the season of today; before the year begins, the first one"""
+    d = datetime.date.today(); last = save.last()
+    if DEMO: return diary.season_of(last)
+    return diary.season_of(d) if d.year == diary.YEAR else 0 if d.year < diary.YEAR else 3
+
+
+def silence():
+    """when nothing has been written for some days, the light of the valley slowly fades"""
+    q = 0 if DEMO else save.quiet_days(datetime.date.today())
+    world.story.dim_goal = 0.55 * valley.smooth(3, 14, q)
+
+
+def read_sheet(asked=True):
+    global demo_days, save, next_read
+    next_read = time.monotonic() + 120
+    if DEMO:
+        if asked: demo_days += 1; demo_days += {5: 2, 6: 1}.get((demo_days - 1) % 7, 0); arrived(diary.demo(demo_days), True)
+    elif diary.link() is None:
+        if asked: say("nolink")
+    else:
+        if asked: say("reading")
+        reader.asked = asked; reader.start()
+
+
+def arrived(fresh, asked):
+    """a new save file: light comes down on what is new, and the butterfly shows the way to it"""
+    global save, told
+    save = fresh; told = None
+    lamps, letters = world.story.set_save(save, world.story.season, animate=True); silence()
+    if lamps or letters: sound.play("light")
+    if lamps and not touring: world.story.send_guide((pos[0], eye, pos[1])); say("guide")
+    elif asked and not letters: say("same")
+
+
+def enter_season(s):
+    if s != world.story.season: world.story.set_save(save, s); world.story.guide = None
+    world.story.flash = 0.4; sound.play("gate")
+
+
 def set_hour(x):
     global goal_hour
     x0, x1 = bar_x(size()[0]); goal_hour = max(0.0, min(23.98, (x - x0) / (x1 - x0) * 24))
@@ -166,8 +256,8 @@ def take_over():
     global touring, pos, eye, lift, goal_lift, heading, turn, tilt, speed, walk_to
     cam, tgt, _ = valley.camera_at(t); d = tgt - cam
     touring, walk_to, speed, turn = False, None, 0.0, 0.0
-    pos = list(world.free_spot(float(cam[0]), float(cam[2]), 1.1)); heading = math.degrees(math.atan2(d[0], -d[2])); tilt = -4.0
-    ground = world.floor(*pos); eye = float(cam[1]); lift = goal_lift = max(0.0, min(8.0, eye - ground - valley.EYE)) if t > 12 else 0.0
+    z = min(float(cam[2]), -58.0); pos = list(world.free_spot(float(cam[0]) if z == cam[2] else valley.rx(z), z, 1.1)); heading = math.degrees(math.atan2(d[0], -d[2])); tilt = -4.0
+    ground = world.floor(*pos); eye = float(cam[1]); lift = goal_lift = max(0.0, min(8.0, eye - ground - valley.EYE)) if t > 12 else 0.6
     say("free")
 
 
@@ -180,7 +270,9 @@ def click(p):
     global walk_to
     x, y = picture_pos(p)
     if abs(x) <= 1 and abs(y) <= 1:
-        what, q = world.click(x, y)
+        way = world.story.pick(*world.ray(x, y)) if world.last else None
+        if way: route[:] = way[1:]; walk_to = [*way[0], 0.0]; return
+        route.clear(); what, q = world.click(x, y)
         if what == "ground": walk_to = [float(q[0]), float(q[2]), 0.0]
 
 
@@ -193,7 +285,8 @@ def handle(e):
         if on_bar: set_hour(e.pos[0])
     elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 3):
         mouse = e.pos
-        if e.pos[1] > wh - BAR:
+        if e.pos[1] < 46 and e.pos[0] < 250 and not touring: read_sheet()
+        elif e.pos[1] > wh - BAR:
             if e.button == 1 and e.pos[0] > ww - 54:
                 if touring: take_over()
                 else: start_tour()
@@ -213,6 +306,8 @@ def handle(e):
     elif e.type == pygame.KEYDOWN:
         if e.key == pygame.K_ESCAPE: running = False
         elif e.key == pygame.K_SPACE: paused = not paused; say("paused" if paused else "tour" if touring else "free")
+        elif e.key == pygame.K_r: read_sheet()
+        elif e.key == pygame.K_m: sound.toggle()
         elif e.key == pygame.K_f: pygame.display.toggle_fullscreen()
 
 
@@ -226,7 +321,7 @@ def travel(dt):
     pressed = press and pygame.time.get_ticks() - press[1] >= 220 and press[0]
     go = (1 if pressed == 1 or down(pygame.K_w, pygame.K_UP) else 0) - (1 if pressed == 3 or down(pygame.K_s, pygame.K_DOWN) else 0)
     side = down(pygame.K_d, pygame.K_RIGHT) - down(pygame.K_a, pygame.K_LEFT)
-    if go or side: walk_to = None
+    if go or side: walk_to = None; route.clear(); world.story.perch = None
     held = held + dt if go > 0 else 0.0
     # steering: while going, the mouse is a wheel; while standing, it is where the eyes look, and the edges keep turning
     bend = lambda v, free: math.copysign(max(0.0, abs(v) - free) / (1 - free), v)
@@ -240,14 +335,16 @@ def travel(dt):
     if walk_to:
         dx, dz = walk_to[0] - pos[0], walk_to[1] - pos[1]; d = math.hypot(dx, dz); walk_to[2] += dt
         want = math.degrees(math.atan2(dx, -dz)); heading += ((want - heading + 180) % 360 - 180) * to(4.0); face = heading
-        goal = pace * 1.4 * min(1.0, max(0.0, d - 1.3) / 2.5)
-        if d < 1.5 or walk_to[2] > 20: walk_to = None
+        goal = pace * 1.4 * min(1.0, max(0.0, d - (2.5 if world.story.perch is not None else 1.3)) / 2.5)
+        if route: goal = pace * 1.4
+        if d < (0.8 if route else 2.9 if world.story.perch is not None else 1.5) or walk_to[2] > 30: walk_to = [*route.pop(0), 0.0] if route else None
     else: goal = pace * go * (1.0 if go > 0 else 0.6)
     speed += (goal - speed) * to(3.5)
     a = math.radians(face); fx, fz, sx, sz = math.sin(a), -math.cos(a), math.cos(a), math.sin(a)
     old = pos; pos = list(world.free_spot(pos[0] + (fx * speed + sx * side * WALK) * dt, pos[1] + (fz * speed + sz * side * WALK) * dt, valley.EYE + lift))
     gone = math.hypot(pos[0] - old[0], pos[1] - old[1])
-    if walk_to and walk_to[2] > 1.0 and gone < 0.15 * dt: walk_to = None          # something is in the way: this is close enough
+    if lift < 2.5 and (gate := world.story.passed(old, pos)) is not None: enter_season(gate)
+    if walk_to and walk_to[2] > 1.0 and gone < 0.15 * dt: walk_to = None; route.clear()          # something is in the way: this is close enough
     # height: follow the ground, bob a little with every step, rock gently on the water
     lift += (goal_lift - lift) * to(3.0); wet = world.on_water(*pos); low = max(0.0, 1 - lift / 1.5); steps += gone
     bob = low * (0.035 * math.sin(wind * 1.3) if wet else 0.035 * math.sin(steps * 3.4) * min(1.0, abs(speed) / 2))
@@ -256,6 +353,29 @@ def travel(dt):
     if wake > 1.4: wake = 0.0; world.ripple(pos[0], pos[1])
 
 
+def live(dt):
+    """the fairy, the notes, the butterfly and the sheet"""
+    global told, told_age, story_alpha, bar_alpha, tale_text
+    to = lambda rate: 1 - math.exp(-rate * dt)
+    if near > 0.6 and not touring:
+        a, b = math.radians(heading + turn), math.radians(tilt)
+        if world.story.update(dt, (pos[0], eye, pos[1]), (math.sin(a) * math.cos(b), math.sin(b), -math.cos(a) * math.cos(b))) == "found": sound.play("lamp")
+        what = world.story.near()
+    else: world.story.update(dt); what = None
+    if what and what != told and story_alpha < 0.25:
+        told, told_age, tale_text = what, 0.0, tale(what); sound.play("lamp" if what[0] == "wish" else f"bell{what[1] % 5}")
+    told_age += dt; story_alpha += ((1.0 if what and what == told else 0.0) - story_alpha) * to(7.0)
+    if story_alpha < 0.02 and not what: told = None
+    bar_alpha += ((1.0 if on_bar or mouse[1] > size()[1] - BAR * 1.8 or (hint == "free" and hint_age < 6) else 0.0) - bar_alpha) * to(6.0)
+    if time.monotonic() > next_read: read_sheet(asked=False)
+    if got := reader.take():
+        if got[0] == "ok": arrived(got[1], reader.asked)
+        else:
+            print("Google Sheet:", got[1], flush=True)
+            if reader.asked: say("error")
+
+
+world.story.set_save(save, now_season()); silence()
 # ───────────────────────────── the loop ─────────────────────────────
 while running:
     for e in pygame.event.get(): handle(e)
@@ -276,6 +396,8 @@ while running:
             if near <= 0.0: t += dt
             if t >= tour_end: t = tour_end; take_over()
         else: travel(dt)
+
+        live(dt)
 
     fov = valley.FOV + 7 * max(0.0, min(1.0, (abs(speed) - WALK) / 6)) * near
     fov_now += (fov - fov_now) * (1 - math.exp(-4 * dt))                      # running opens the view a little
