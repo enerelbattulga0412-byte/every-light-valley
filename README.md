@@ -50,21 +50,35 @@ The Google Sheet «2027 Өөрийгөө туршиж үзэх жил» is the s
 | `Хүслүүд`: «Биелсэн» ticked | a bright star, a falling star at night and a rare flower |
 | `Өдрүүд`: «Сэтгэл санаа» 1–5 | the weather: 4–5 clear water, sun and butterflies · 1–2 soft rain and mist |
 | `Зорилгууд`: «Явц» | a light over the pavilion that grows; at 100% a column of light rises from the hilltop tower |
+| `#зохиол` in a note | a white lantern in the garden of white roses, on the left bank |
+| `#код` in a note | a star over the observatory, on the right bank |
 | more than 3 days without a word | the light slowly fades |
 | a new day arrives | light comes down on its lantern, a butterfly leads you there |
 
 Four gates on the left bank open the four seasons: I blossom, II green, III gold, IV snow. The new season spreads over the valley as a wave of light
 and climbs the big cherry tree on the island from its roots. Try it with made-up days: `python main.py --demo`
 
-**Connect the sheet (once):** in the sheet open Extensions → Apps Script, paste `sheet_link.gs`, then Deploy → New deployment → Web app,
-*Execute as: Me*, *Who has access: Anyone*. Save the address that ends in `/exec` in a file called `sheet_link.txt` next to `main.py`.
-Anyone who has that address can read your notes, so keep it to yourself. `sheet_link.txt` and `save.json` are in `.gitignore`.
+**The garden and the observatory** can open your own web pages: fly there, then click again. Write them in `places.txt` next to `main.py`:
+```
+garden = My stories | https://example.com
+observatory = My work | https://example.com
+```
+
+**Connect the sheet (once):** in the sheet open Extensions → Apps Script, paste `sheet_link.gs`, run `tulhuur` once and copy the `?k=...` it prints.
+Then Deploy → New deployment → Web app, *Execute as: Me*, *Who has access: Anyone*. Your private address is the one that ends in `/exec`, followed by `?k=...`:
+save it in a file called `sheet_link.txt` next to `main.py`. Whoever has it can read your notes and write new ones, so keep it to yourself.
+Without `?k=...` the address only tells how many lanterns are lit (`?p=too`) and the notes you tagged `#зохиол` (`?p=shiree`): that tag makes a note public.
+`sheet_link.txt`, `save.json` and `places.txt` are in `.gitignore`.
+
+**Write from your phone:** `letter/index.html` is a small page for the evening: two sentences, the mood, and a lantern to light. Put it on any https host,
+open it and paste your private address once; it stays in that browser only.
 
 ## The 3D models
 Everything is made in Blender, with vertex colours and no textures:
 ```bash
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/build_models.py   # gates, lanterns, bridge ...
 /Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/build_nature.py   # plants, animals, rocks, fairy
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/build_places.py   # rose garden, observatory
 ```
 They write `assets/models/*.obj` and `tools/*.blend`, which you can open and change by hand: export the changed object as OBJ
 (Forward -Z, Up Y, Colors on, Triangulated) over the old file, and the open game shows it at once. Material `core` is the part that lights up.
@@ -82,7 +96,7 @@ python render.py 5.5 10.0     # stills at those seconds
 ## Files
 - `story.py`: lanterns, letters, wishes, gates, fairy, butterfly
 - `models.py`, `assets/models/`: the 3D models · `tools/`: makes them in Blender
-- `diary.py`: reads the sheet and keeps the last copy · `sheet_link.gs`: the script for the sheet
+- `diary.py`: reads the sheet and keeps the last copy · `sheet_link.gs`: the script for the sheet · `letter/`: the page for the phone
 - `sound.py`: river, wind and bells, made from numbers
 - `valley.py` — the whole world: land, river, camera journey, shaders
 - `main.py` — opens the window

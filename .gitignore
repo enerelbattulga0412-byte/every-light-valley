@@ -9,6 +9,7 @@ still_*.png
 # private: the notes and the address of the sheet
 sheet_link.txt
 save.json*
+places.txt
 
 # made by the scripts in tools/
 tools/*.blend*

@@ -18,7 +18,8 @@ MOODS = [dict(air=(1.0, 1.0, 1.0), water_tint=(1.0, 1.0, 1.0)), dict(air=(0.98, 
          dict(air=(1.09, 0.97, 0.80), water_tint=(1.12, 0.92, 0.66)), dict(air=(0.88, 0.97, 1.14), water_tint=(0.80, 0.98, 1.22))]
 TREE_Z, BRIDGE_Z = -215.0, -150.0              # the island with the hero tree; the bridge
 PAVILION, TOWER = (-162.0, -15.8), (-338.0, 69.0)                  # (z, how far from the middle of the river)
-SPOTS = [(*PAVILION, 3.9), (*TOWER, 2.9), (BRIDGE_Z, 10.0, 2.0), (BRIDGE_Z, -10.0, 2.0)]
+GARDEN, WATCH = (-77.0, -18.5), (-71.0, 21.0)                       # two places of our own: the white roses on the left, the observatory on the right
+SPOTS = [(*GARDEN, 5.6), (*WATCH, 6.2), (*PAVILION, 3.9), (*TOWER, 2.9), (BRIDGE_Z, 10.0, 2.0), (BRIDGE_Z, -10.0, 2.0)]
 
 
 def trail_off(z):
@@ -159,6 +160,17 @@ class Story:
         x = self.rx(PAVILION[0]) + PAVILION[1]; self.pavilion = np.array([x, at(x, PAVILION[0]), PAVILION[0]]); stand("pavilion", self.pavilion, 0.0, spots["pavilion"])
         for i in range(6): t = math.radians(60 * i + 30); w.blocks.append((x + 2.0 * math.cos(t), PAVILION[0] + 2.0 * math.sin(t), 0.35, 3.0))
         x = self.rx(TOWER[0]) + TOWER[1]; self.tower = np.array([x, at(x, TOWER[0]), TOWER[0]]); stand("tower", self.tower, 0.4); w.blocks.append((x, TOWER[0], 2.0, 9.0))
+        # the garden of white roses with its diamond, and the observatory with its stars.  Each: (middle, where the fairy stops, how far the mouse feels it)
+        ground = lambda x, z, r: float(np.mean([at(x + r * math.cos(a), z + r * math.sin(a)) for a in np.linspace(0, 6.28, 9)[:8]])) + 0.12
+        x = self.rx(GARDEN[0]) + GARDEN[1]; g = self.garden = np.array([x, ground(x, GARDEN[0], 3.0), GARDEN[0]]); self.g_turn = 1.35; w.blocks.append((x, GARDEN[0], 0.5, 2.0))
+        x = self.rx(WATCH[0]) + WATCH[1]; o = self.watch = np.array([x, ground(x, WATCH[0], 3.0), WATCH[0]]); self.o_turn = -1.30; w.blocks.append((x, WATCH[0], 2.45, 6.0))
+        ball = np.array(models.place((0, 1.15, 2.75), o, self.o_turn)); w.blocks.append((ball[0], ball[2], 0.35, 1.6))
+        self.places = [(g + [0, 2.3, 0], g + [0, 2.3, 0], 1.7), (o + [0, 3.2, 0], ball, 2.7)]
+        self.own = [(1, copies("observatory", [(*o, self.o_turn, 1.0, 0.0, 1.0)])), (0, copies("rose_garden", [(*g, self.g_turn, 1.0, 0.0, 1.0)]))]; self.gem = copies("diamond", [(*(g + [0, 2.35, 0]), 0.0, 1.0, 0.3, 1.0)]); self.white = None
+        n = 210; a = R.uniform(0, 6.28, n); q = R.uniform(3.75, 5.3, n); q[np.abs((a - 0.2 + math.pi) % 6.283 - math.pi) < 0.34] = 0; a, q = a[q > 0], q[q > 0]; n = len(a); X, Z = g[0] + q * np.cos(a), g[2] - q * np.sin(a)
+        w.field(np.stack([X, [at(i, j) - 0.03 for i, j in zip(X, Z)], Z, R.uniform(0, 6.28, n), R.uniform(0.75, 1.25, n), R.random(n), np.zeros(n), np.ones(n), np.ones(n), np.ones(n)], 1), [("rose", 90)], 0, reach=0.7, rough=0.6, trans=0.7, shade=0, ever=1.0)
+        up = np.random.default_rng(27); self.stars = [o + np.array([4.2 * math.cos(b) * math.cos(e), 5.6 + 4.2 * math.sin(e), 4.2 * math.sin(b) * math.cos(e)]) for b, e in zip(np.arange(60) * 2.39996, np.arcsin(np.linspace(0.18, 0.97, 60)))]; self.stars = [self.stars[i] for i in np.argsort([math.atan2(p[2] - o[2], p[0] - o[0]) for p in self.stars])]
+        self.chapters = self.works = 0
         self.tree = np.array([self.rx(TREE_Z), 0.0, TREE_Z]); stand("island", self.tree, 0.0); w.blocks.append((self.tree[0], TREE_Z, 0.95, 5.0))
         self.hero = copies("hero_tree", [(*self.tree, 0.0, 1.0, 0.0, 0.0)])
         hang += [(*(self.tree + h), R.uniform(0, 6), R.uniform(1.1, 1.6)) for h in np.array(spots["hero_hang"])]
@@ -181,6 +193,8 @@ class Story:
         d = math.hypot(x - self.tree[0], z - self.tree[2])
         if d < 3.7: y = max(y, 0.74 * (1 - (d / 3.7) ** 2))
         if math.hypot(x - self.pavilion[0], z - self.pavilion[2]) < 2.4: y = max(y, self.pavilion[1] + 0.46)
+        if math.hypot(x - self.garden[0], z - self.garden[2]) < 3.5: y = max(y, self.garden[1] + 0.32)
+        if math.hypot(x - self.watch[0], z - self.watch[2]) < 3.5: y = max(y, self.watch[1] + 0.28)
         return y
 
     def butterflies(self): return max(0.0, min(1.0, 0.6 + 0.8 * self.weather))
@@ -213,6 +227,12 @@ class Story:
         w = self.w; grown = lambda rows, name, size, **k: models.Field(w, rows, [(name + "_0", 9), (name + "_1", 30), (name + "_2", 400)], **k) if len(rows) else None
         self.letter_f = grown([(*(p + [0, 0.03, 0]), k * 1.7, 0.62, k * 0.37 % 1, 0.55, 1.0, 0.92, 0.95) for p, k in self.letters], "lotus", 1, mode=1, rough=0.5, trans=0.8)
         self.wish_f = grown([(p[0], p[1] - 1.07, p[2], i, 1.45, 0.02 + i * 0.31 % 0.1, 0, 1.0, 0.86, 0.62) for i, (p, *_) in enumerate(self.wishes)], "anemone", 1, mode=0, rough=0.6, trans=0.8, blink=0.001)
+        # a white lantern in the garden for every #зохиол day of the year, a star over the observatory for every #код day
+        self.chapters, self.works = len(save.tagged("story")), len(save.tagged("code")); rows = []
+        for i in range(min(self.chapters, 90)):
+            ring = i % 30; a = 0.2 + (0.42 + (ring // 2) * 0.187) * (1 if ring % 2 else -1); q = (2.72, 2.10, 5.55)[i // 30]; x, z = self.garden[0] + q * math.cos(a), self.garden[2] - q * math.sin(a)
+            rows.append((x, self.garden[1] + 0.32 if i < 60 else float(self.w.hat(np.float32(x), np.float32(z))), z, a, 0.86, i * 0.37 % 1, 1.0))
+        self.white = models.Copies(self.ctx, self.p_model, "white_lantern", rows, self.p_model_d) if rows else None; self.white_at = [(r[0], r[1] + 0.72, r[2]) for r in rows]
         # goals: a ring of lights over the pavilion, brighter as they grow; a finished one also raises a column of light on the tower
         n = max(1, len(save.goals)); self.goals = [(self.pavilion + np.array([1.9 * math.cos(i / n * 6.283), 5.0 + 0.55 * (i % 3), 1.9 * math.sin(i / n * 6.283)]), *g) for i, g in enumerate(save.goals)]
         new_lamps = [k for k in lit if k not in was] if not changed else []
@@ -283,7 +303,7 @@ class Story:
     def near(self):
         """what the fairy is looking at: ("letter" / "lamp" / "wish", its number) or None"""
         f, best = self.fairy, (9.0, None)
-        for kind, reach, items in (("letter", 2.3, [(p + [0, 0.7, 0], k) for p, k in self.letters]), ("wish", 1.7, [(q[0], i) for i, q in enumerate(self.wishes)]), ("goal", 1.5, [(q[0], i) for i, q in enumerate(self.goals)]), ("lamp", 1.7, [(p, k) for k, p in enumerate(self.lamps)])):
+        for kind, reach, items in (("letter", 2.3, [(p + [0, 0.7, 0], k) for p, k in self.letters]), ("wish", 1.7, [(q[0], i) for i, q in enumerate(self.wishes)]), ("goal", 1.5, [(q[0], i) for i, q in enumerate(self.goals)]), ("place", 2.2, [(q[1], i) for i, q in enumerate(self.places)]), ("lamp", 1.7, [(p, k) for k, p in enumerate(self.lamps)])):
             for p, k in items:
                 d = math.dist(p, f) / reach
                 if d < min(1.0, best[0]): best = (d, (kind, k))
@@ -291,18 +311,26 @@ class Story:
 
     def pick(self, o, d):
         """what the mouse points at, along the ray o + d: a list of places to walk through, or None"""
-        best = (1e9, None); self.perch = None; o, d = np.array(o, float), np.array(d, float)
-        spots = [(p + [0, 0.5, 0], 0.75, None) for p, _ in self.letters] + [(p, 0.6, None) for p in self.lamps] + [(q[0], 0.6, None) for q in self.wishes] + [(q[0], 0.45, None) for q in self.goals] + [(c + [0, 1.5, 0], 1.45, n) for c, n, a, s in self.gates]
+        best = (1e9, None); self.perch = None; self.stop = 2.9; o, d = np.array(o, float), np.array(d, float)
+        spots = [(p + [0, 0.5, 0], 0.75, None) for p, _ in self.letters] + [(p, 0.6, None) for p in self.lamps] + [(q[0], 0.6, None) for q in self.wishes] + [(q[0], 0.45, None) for q in self.goals] + [(c + [0, 1.5, 0], 1.45, n) for c, n, a, s in self.gates] + [(p, r, i) for i, (p, _, r) in enumerate(self.places)]
         for p, r, n in spots:
             k = float((p - o) @ d)
             if 0.5 < k < min(70, best[0]) and np.linalg.norm(o + d * k - p) < r + k * 0.006:
-                if n is None: best = (k, [(float(p[0]), float(p[2]))]); self.perch = p.copy()
+                if n is None: best = (k, [(float(p[0]), float(p[2]))]); self.perch = p.copy(); self.stop = 2.9
+                elif isinstance(n, int): self.stop = 4.3; self.perch = np.array(self.places[n][1], float); best = (k, [(float(self.perch[0]), float(self.perch[2]))])
                 else:
-                    self.perch = None; s = 1.0 if (p - o) @ n > 0 else -1.0; best = (k, [(p[0] - n[0] * 3.2 * s, p[2] - n[2] * 3.2 * s), (p[0] + n[0] * 3.4 * s, p[2] + n[2] * 3.4 * s)] + ([(self.rx(p[2] - 14), p[2] - 14)] if s > 0 else []))      # and back out to the river, to see the new season
+                    self.perch = None; self.stop = 2.9; s = 1.0 if (p - o) @ n > 0 else -1.0; best = (k, [(p[0] - n[0] * 3.2 * s, p[2] - n[2] * 3.2 * s), (p[0] + n[0] * 3.4 * s, p[2] + n[2] * 3.4 * s)] + ([(self.rx(p[2] - 14), p[2] - 14)] if s > 0 else []))      # and back out to the river, to see the new season
         return best[1]
 
+    def place_at(self, o, d):
+        """the garden (0) or the observatory (1) under the mouse, or None"""
+        for i, (p, _, r) in enumerate(self.places):
+            k = float((p - o) @ d)
+            if k > 0.2 and np.linalg.norm(np.array(o) + np.array(d) * k - p) < r: return i
+        return None
+
     # ── drawing (called by Valley) ──
-    def _things(self): return [*self.slabs, *self.toro, *self.still, *self.trees, self.hero, self.hang]
+    def _things(self): return [*self.slabs, *self.toro, *self.still, *self.trees, self.hero, self.hang, *[k for _, k in self.own], self.gem, *([self.white] if self.white else [])]
 
     def draw_shade(self):
         p = self.p_model_d
@@ -319,6 +347,9 @@ class Story:
         m["warm"].value = 0.0
         for k in self.slabs: k.draw()
         for i, k in enumerate(self.still): m["grain"].value = (2, 1, 2, 1, 2, 0, 1, 0)[i] if i < 8 else 0; k.draw()      # wood, stone, wood, stone / bridge, pavilion, tower, island
+        for grain, k in self.own: m["grain"].value = grain; k.draw()
+        m["grain"].value = 0; self.gem.rows[0, 1] = self.garden[1] + 2.45 + 0.07 * math.sin(self.time * 0.9); self.gem.rows[0, 3] = self.time * 0.35; self.gem.buf.write(self.gem.rows.tobytes()); self.gem.draw()
+        if self.white: self.white.draw()
         m["grain"].value = 2; self.hero.draw()
         for k in self.trees: k.draw()
         m["grain"].value = 0; m["sway"].value = 1.0; self.hang.draw(); m["sway"].value = 0.25
@@ -352,6 +383,11 @@ class Story:
         for p, k in zip(self.lamps, self.lit):
             if k > 0.02: L.append((*p, *(np.array([1.0, 0.56, 0.22]) * k * (0.62 + 0.05 * math.sin(t * 5 + p[2]))), 1.5)); L.append((p[0] - 0.5, p[1] - 0.7, p[2], 0.42 * k, 0.21 * k, 0.07 * k, 4.6))
         for p, k in self.letters: b = 0.5 + 0.14 * math.sin(t * 1.6 + k); L.append((p[0], 0.75, p[2], 1.0 * b, 0.55 * b, 0.72 * b, 2.3)); h = 1.35 + 0.10 * math.sin(t * 1.3 + k * 1.7); L.append((p[0], h, p[2], 1.9, 1.45, 0.75, 0.55)); L += [(p[0] + 0.22 * math.sin(j * 2.1 + t), 0.5 + (t * 0.35 + j * 0.33 + k * 0.1) % 1.0, p[2] + 0.22 * math.cos(j * 2.1 + t), 1.1, 0.8, 0.45, 0.10) for j in range(3)]
+        g = self.garden; b = 0.55 + 0.06 * math.sin(t * 1.4); L += [(g[0], g[1] + 2.45, g[2], 1.0 * b, 0.62 * b, 0.74 * b, 3.4), (g[0], g[1] + 2.45, g[2], 0.9, 0.75, 0.85, 0.9)]
+        for p in self.white_at: L.append((*p, 0.46, 0.42, 0.46, 1.5))
+        for i in range(60):                                                                        # the map of stars: faint, then lit one by one and joined by a thread
+            p = self.stars[i]; on = i < self.works; b = 0.8 + 0.2 * math.sin(t * 2.0 + i * 1.7); c = (1.5 * b, 1.7 * b, 2.3 * b, 0.62) if on else (0.16, 0.20, 0.34, 0.24); L.append((*p, *c))
+            if on and i: q = self.stars[i - 1]; L += [(*(q + (p - q) * j / 9), 0.30, 0.40, 0.70, 0.11) for j in range(1, 9)]
         for p in self.hung: L.append((p[0], p[1] - 0.62, p[2], 0.42, 0.21, 0.08, 1.7))
         for i, (p, _, done, _) in enumerate(self.goals):
             b = 0.16 + 0.95 * done; q = p + [0, 0.10 * math.sin(t * 0.9 + i), 0]; L.append((*q, 1.25 * b, 0.86 * b, 0.42 * b, 0.55 + 0.75 * done))

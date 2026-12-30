@@ -23,6 +23,7 @@ Keys (not needed):  W A S D / arrows = fly    Shift = faster    R = read the she
 Live: save valley.py or a picture in assets/ and the open window updates itself, at the same moment.
 """
 import array, datetime, glob, importlib, math, os, sys, time, traceback, types
+import webbrowser
 import pygame
 import moderngl
 import diary, models, story, valley
@@ -98,7 +99,7 @@ note_font = pygame.font.SysFont("georgia,timesnewroman,dejavuserif", 18)
 HINTS = {"tour": "Дарвал удирдлага танд шилжинэ",
          "free": "Дарж барих: нисэх  ·  Гүйлгэх: дээш, доош  ·  Гэрэлтэй зүйл дээр дарах: очих",
          "reading": "Google Sheet уншиж байна…", "same": "Шинэ тэмдэглэл алга", "nolink": "Google Sheet холбогдоогүй байна (README-г үзнэ үү)",
-         "error": "Google Sheet уншигдсангүй, сүүлийн хуулбарыг харуулж байна", "guide": "Эрвээхэйг дагаарай", "loud": "Дуу нээлттэй", "mute": "Дуу хаалттай", "nosound": "Дууны төхөөрөмж олдсонгүй",
+         "error": "Google Sheet уншигдсангүй, сүүлийн хуулбарыг харуулж байна", "guide": "Эрвээхэйг дагаарай", "open": "Хөтөч дээр нээлээ", "loud": "Дуу нээлттэй", "mute": "Дуу хаалттай", "nosound": "Дууны төхөөрөмж олдсонгүй",
          "paused": "Зогссон  ·  Space: үргэлжлүүлэх"}
 overlay = {"tex": None, "key": None}
 
@@ -129,7 +130,8 @@ def tale(what):
     kind, k = what; day = lambda d: f"{d:%Y-%m-%d}"
     if kind == "wish": _, text, note, _ = world.story.wishes[k]; return "Биелсэн хүсэл", text + (". " + note if note else "")
     if kind == "goal": _, text, part, note = world.story.goals[k]; return "Зорилго  ·  " + ("биелсэн" if part >= 1 else f"{part * 100:.0f}%"), text + (". " + note if note else "")
-    if k in world.story.days: d, done, note, mood = world.story.days[k]; return day(d) + f"  ·  {k + 1} дэх өдөр", note or ("Энэ өдрийн дэнлүү ассан." if done else "Энэ өдрийн сэтгэл санааг тэмдэглэсэн.")
+    if kind == "place": return places[k][0], (f"Цагаан дэнлүү: {world.story.chapters}. " if k == 0 else f"Ассан од: {world.story.works}. ") + ("Дахин дарвал сайт нээгдэнэ." if places[k][1] else "")
+    if k in world.story.days: d, done, note, mood = world.story.days[k]; note = diary.plain(note); return day(d) + f"  ·  {k + 1} дэх өдөр", note or ("Энэ өдрийн дэнлүү ассан." if done else "Энэ өдрийн сэтгэл санааг тэмдэглэсэн.")
     d = datetime.date(diary.YEAR, world.story.season * 3 + 1, 1) + datetime.timedelta(days=k)
     return day(d) + f"  ·  {k + 1} дэх өдөр", "Энэ дэнлүү өдрөө хүлээж байна." if d >= datetime.date.today() else "Энэ дэнлүү асаагүй ч зам үргэлжилсээр байна."
 
@@ -202,6 +204,7 @@ save = diary.demo() if DEMO else diary.cached()
 icon = pygame.transform.smoothscale(pygame.image.load(os.path.join(valley.ASSETS, "lantern.png")).convert_alpha(), (26, 26))
 bar_alpha, story_alpha, told, told_age, tale_text = 1.0, 0.0, None, 0.0, ("", "")      # the time bar; the note on the screen
 route, next_read, demo_days = [], 0.0, 34
+places = diary.places()              # the garden and the observatory: (name, web page)
 clock = pygame.time.Clock()
 seen, changed, next_check = stamp(), False, 0
 t, paused, running = 0.0, False, True
@@ -296,6 +299,8 @@ def click(p):
     global walk_to, goal_lift
     x, y = picture_pos(p)
     if abs(x) <= 1 and abs(y) <= 1:
+        if told and told[0] == "place" and world.last and world.story.place_at(*world.ray(x, y)) == told[1] and places[told[1]][1]:
+            webbrowser.open(places[told[1]][1]); say("open"); return
         way = world.story.pick(*world.ray(x, y)) if world.last else None
         if world.story.perch is not None: goal_lift = max(goal_lift, world.story.perch[1] - world.floor(*pos) - valley.EYE - 1.0) if world.story.perch[1] - world.floor(world.story.perch[0], world.story.perch[2]) > 3 else goal_lift
         if way: route[:] = way[1:]; walk_to = [*way[0], 0.0]; return
@@ -365,7 +370,7 @@ def travel(dt):
         want = math.degrees(math.atan2(dx, -dz)); heading += ((want - heading + 180) % 360 - 180) * to(4.0); face = heading
         goal = pace * 1.4 * min(1.0, max(0.0, d - (2.5 if world.story.perch is not None else 1.3)) / 2.5)
         if route: goal = pace * 1.4
-        if d < (0.8 if route else 2.9 if world.story.perch is not None else 1.5) or walk_to[2] > 30: walk_to = [*route.pop(0), 0.0] if route else None
+        if d < (0.8 if route else world.story.stop if world.story.perch is not None else 1.5) or walk_to[2] > 30: walk_to = [*route.pop(0), 0.0] if route else None
     else: goal = pace * go * (1.0 if go > 0 else 0.6)
     speed += (goal - speed) * to(3.5)
     a = math.radians(face); fx, fz, sx, sz = math.sin(a), -math.cos(a), math.cos(a), math.sin(a)
@@ -391,7 +396,7 @@ def live(dt):
         what = world.story.near()
     else: world.story.update(dt); what = None
     if what and what != told and story_alpha < 0.25:
-        told, told_age, tale_text = what, 0.0, tale(what); sound.play("lamp" if what[0] in ("wish", "goal") else f"{'lantern' if what[0] == 'lamp' else 'bell'}{what[1] % 5}")
+        told, told_age, tale_text = what, 0.0, tale(what); sound.play("lamp" if what[0] in ("wish", "goal", "place") else f"{'lantern' if what[0] == 'lamp' else 'bell'}{what[1] % 5}")
     # the weather is the mood of the newest day; while the fairy reads a day, it is the mood of that day
     mood = save.mood(); day = world.story.days.get(told[1]) if told and told[0] in ("lamp", "letter") else None
     if day and day[3]: mood = day[3]

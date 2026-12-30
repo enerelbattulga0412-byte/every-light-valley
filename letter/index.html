@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b1030">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Захидал">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://script.google.com https://script.googleusercontent.com; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Өдрийн захидал</title>
+<style>
+:root { --ink:#fdf3e2; --soft:#b9bddb; --fire:#ffb45c; --line:rgba(255,222,170,.22) }
+* { box-sizing:border-box; margin:0 }
+[hidden] { display:none !important }
+html { background:#0b1030 }
+body { min-height:100vh; min-height:100dvh; color:var(--ink); font:17px/1.55 Georgia,"Times New Roman",serif; display:flex; justify-content:center; padding:max(20px,env(safe-area-inset-top)) 20px max(24px,env(safe-area-inset-bottom)) }
+#sky { position:fixed; inset:0; width:100%; height:100%; z-index:-1 }
+main { width:100%; max-width:440px; display:flex; flex-direction:column }
+header { text-align:center; font-size:15px; color:var(--soft); font-variant-numeric:tabular-nums }
+header b { display:block; font-weight:400; font-size:27px; line-height:1.25; color:var(--ink) }
+.lamp { display:block; width:132px; height:168px; margin:14px auto 6px; overflow:visible }
+.fire { opacity:.07; transition:opacity 1.6s ease } .halo { opacity:0; transition:opacity 2.2s ease }
+.lit .fire { opacity:1 } .lit .halo { opacity:1 }
+@media (prefers-reduced-motion:no-preference) { .lit .flame { animation:flick 2.6s ease-in-out infinite; transform-origin:70px 122px } }
+@keyframes flick { 0%,100% { transform:scale(1,1) } 30% { transform:scale(.94,1.07) } 62% { transform:scale(1.04,.95) } }
+label { display:block; color:var(--soft); font-size:15px; margin:0 0 6px }
+textarea, input[type=url] { width:100%; color:var(--ink); background:rgba(9,12,36,.62); border:1px solid var(--line); border-radius:14px; padding:13px 15px; font:inherit; resize:vertical }
+textarea { min-height:122px } ::placeholder { color:#8f94ba }
+:focus-visible { outline:2px solid var(--fire); outline-offset:3px }
+fieldset { border:0; padding:0; margin:18px 0 0 } legend { color:var(--soft); font-size:15px; margin-bottom:6px; padding:0 }
+.mood { display:grid; grid-template-columns:repeat(5,1fr); gap:8px }
+.mood label { position:relative; margin:0; text-align:center; border:1px solid var(--line); border-radius:12px; padding:9px 0 8px; color:var(--soft); background:rgba(9,12,36,.45); font-size:13px; line-height:1.3; cursor:pointer }
+.mood input { position:absolute; inset:0; opacity:0; width:100%; height:100%; cursor:pointer } .mood span { display:block; font-size:19px }
+.mood label:has(:checked) { background:rgba(255,180,92,.20); border-color:var(--fire); color:var(--ink) }
+.mood label:has(:focus-visible) { outline:2px solid var(--fire); outline-offset:2px }
+.where { display:grid; gap:10px; margin-top:18px }
+.where label { display:grid; grid-template-columns:22px 1fr; gap:11px; margin:0; color:var(--ink); font-size:16px; line-height:1.35; cursor:pointer }
+.where input { width:20px; height:20px; margin:1px 0 0; accent-color:var(--fire) } .where small { display:block; color:var(--soft); font-size:14px }
+button { font:inherit; cursor:pointer; border:0 }
+.go { width:100%; margin-top:22px; padding:15px; border-radius:999px; background:var(--fire); color:#2b1402; font-size:18px } .go:disabled { opacity:.55; cursor:default }
+.quiet { background:none; color:var(--soft); text-decoration:underline; text-underline-offset:4px; font-size:15px; padding:12px; align-self:center; display:block; margin:2px auto 0 }
+#say { min-height:26px; text-align:center; margin-top:12px } .setup p { margin-bottom:14px; color:var(--soft) } .setup h1 { font-weight:400; font-size:26px; margin-bottom:8px }
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<main>
+  <section id="setup" class="setup" hidden>
+    <svg class="lamp" aria-hidden="true"><use href="#lantern"/></svg>
+    <h1>Дэнлүүгээ холбох</h1>
+    <p>Хувийн хаягаа нэг удаа оруулна (/exec?k=... гэж төгсдөг). Хаяг зөвхөн энэ утсанд хадгалагдана.</p>
+    <label for="link">Хувийн хаяг</label>
+    <input id="link" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/…">
+    <button class="go" id="save">Холбох</button>
+  </section>
+
+  <form id="page" hidden>
+    <header><b id="date"></b><span id="count"></span></header>
+    <svg class="lamp" id="lamp" viewBox="0 0 140 178" aria-hidden="true"><g id="lantern">
+      <defs><radialGradient id="g"><stop offset="0" stop-color="#ffb45c" stop-opacity=".62"/><stop offset="1" stop-color="#ffb45c" stop-opacity="0"/></radialGradient><linearGradient id="p" x2="0" y2="1"><stop stop-color="#ffd896"/><stop offset="1" stop-color="#ff9a3d"/></linearGradient></defs>
+      <circle class="halo" cx="70" cy="98" r="118" fill="url(#g)"/>
+      <path d="M22 62 70 26l48 36-9 7H31z" fill="#59566f"/><path d="M70 8c7 7 7 13 0 19-7-6-7-12 0-19z" fill="#6d6a86"/><path d="M36 69h68v62H36z" fill="#262846"/>
+      <path class="fire" d="M44 75h52v50H44z" fill="url(#p)"/><path class="fire flame" d="M70 86c11 13 12 20 9 27-2 5-5 9-9 9s-7-4-9-9c-3-7-2-14 9-27z" fill="#fff4d2"/>
+      <path d="M66 69h8v62h-8zM36 69h7v62h-7zM97 69h7v62h-7z" fill="#59566f" opacity=".92"/><path d="M27 131h86l-9 12H36z" fill="#59566f"/><path d="M52 143h36l6 27H46z" fill="#4b4962"/></g></svg>
+    <label for="note">Өнөөдрийн хоёр өгүүлбэр</label>
+    <textarea id="note" maxlength="1900" placeholder="Өнөөдөр…"></textarea>
+    <fieldset><legend>Сэтгэл санаа хөндийн цаг агаар болно</legend>
+      <div class="mood" id="mood"></div></fieldset>
+    <div class="where">
+      <label><input type="checkbox" id="story"><span>Уран бүтээлийн ширээнд тавих<small>Бичсэн зүйл тань нийтэд уншигдана</small></span></label>
+      <label><input type="checkbox" id="code"><span>Код, судалгааны өдөр<small>Одон орны цамхагт нэг од нэмэгдэнэ. Хувийн хэвээр</small></span></label>
+    </div>
+    <button class="go" id="light">Өнөөдрийн дэнлүүг асаах</button>
+    <button class="quiet" type="button" id="only">Дэнлүү асаахгүй, зөвхөн захидал үлдээх</button>
+    <p id="say" role="status" aria-live="polite"></p>
+    <button class="quiet" type="button" id="unlink">Хаягаа солих</button>
+  </form>
+</main>
+<script>
+const $ = id => document.getElementById(id), LINK = 'letter.link', WAIT = 'letter.wait', DRAFT = 'letter.draft';
+const get = k => { try { return localStorage.getItem(k); } catch { return null; } }, put = (k, v) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); return true; } catch { return false; } };
+const waiting = () => { try { return JSON.parse(get(WAIT)) || []; } catch { return []; } }, hold = a => put(WAIT, a.length ? JSON.stringify(a) : null);
+const good = u => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec\?k=[\w-]{16,}$/.test(u);
+const today = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}`; };
+const say = t => { $('say').textContent = t; };
+const WHY = { key: 'Хаягийн түлхүүр буруу байна. «Хаягаа солих»-ыг дарж дахин оруулна уу.', date: 'Энэ өдрийн мөр хүснэгтэд алга.', write: 'Хүснэгтэд бичиж чадсангүй. Дахин оролдоно уу.' };
+
+[['🌧', 'бороо'], ['🌫', 'манан'], ['☁️', 'тайван'], ['🌤', 'цэлмэг'], ['☀️', 'гэрэлтэй']].forEach(([icon, word], i) => {
+  const l = document.createElement('label'), r = document.createElement('input'), s = document.createElement('span');
+  r.type = 'radio'; r.name = 'mood'; r.value = i + 1; s.textContent = icon; s.setAttribute('aria-hidden', 'true'); l.append(r, s, word); $('mood').append(l);
+});
+
+function show() {
+  const on = good(get(LINK) || ''), d = today(), n = Math.floor((new Date(2027, new Date().getMonth(), new Date().getDate(), 12) - new Date(2027, 0, 1)) / 864e5) + 1;
+  $('setup').hidden = on; $('page').hidden = !on; $('date').textContent = d;
+  const year = d.startsWith('2027'); $('count').textContent = year ? `${n} дэх өдөр` : d < '2027' ? 'Анхны дэнлүү 2027-01-01-нд асна' : '2027 он дууссан';
+  $('light').disabled = $('only').disabled = !year; $('lamp').classList.toggle('lit', get('letter.lit') === d);
+  if (!$('note').value) $('note').value = get(DRAFT) || '';
+}
+
+async function send(q) {
+  const r = await fetch(get(LINK), { method: 'POST', body: JSON.stringify(q), credentials: 'omit' });      // plain text, so the browser asks no extra question
+  return r.json();
+}
+
+let busy = false;
+async function flush() {                                                    // letters written without internet leave when it is back
+  if (busy) return; busy = true;
+  try { for (let a = waiting(); a.length; a = waiting()) { const r = await send(a[0]); if (!r.ok) { say(WHY[r.error] || WHY.write); return r; } hold(a.slice(1)); $('count').textContent = `${r.lamps} дэнлүү ассан`; } return { ok: true }; }
+  catch { return null; } finally { busy = false; }
+}
+
+async function leave(done) {
+  const mood = document.querySelector('[name=mood]:checked'), text = $('note').value.trim(), tags = ($('story').checked ? ' #зохиол' : '') + ($('code').checked ? ' #код' : '');
+  if (!done && !text && !mood) return say('Хоёр өгүүлбэр бичээрэй.');
+  if ($('story').checked && !text) return say('Ширээнд тавих зүйлээ бичээрэй.');
+  const q = { date: today(), done, note: (text + tags).trim(), mood: mood ? +mood.value : 0 };
+  if (!hold([...waiting(), q])) return say('Утасны санах ой хаалттай байна. Энгийн цонхоор нээнэ үү.');
+  $('light').disabled = $('only').disabled = true; say('Илгээж байна…');
+  if (done) { $('lamp').classList.add('lit'); put('letter.lit', q.date); }
+  const r = await flush(); $('light').disabled = $('only').disabled = false;
+  if (r && !r.ok) { const a = waiting(); hold(a.slice(0, -1)); if (done) { $('lamp').classList.remove('lit'); put('letter.lit', null); } return; }      // the words stay on the page
+  $('note').value = ''; put(DRAFT, null); $('story').checked = $('code').checked = false; if (mood) mood.checked = false;
+  say(!r ? 'Интернэт алга. Захидал утсанд хадгалагдсан, дараа өөрөө илгээгдэнэ.' : done ? 'Дэнлүү аслаа.' : 'Захидал голд хөвлөө.');
+}
+
+$('page').addEventListener('submit', e => { e.preventDefault(); leave(true); }); $('only').addEventListener('click', () => leave(false));
+$('note').addEventListener('input', () => put(DRAFT, $('note').value));
+$('save').addEventListener('click', () => { const u = $('link').value.trim(); if (!good(u)) { $('link').setCustomValidity('Хаяг https://script.google.com/…/exec?k=… хэлбэртэй байна'); $('link').reportValidity(); return; } put(LINK, u); $('link').value = ''; show(); });
+$('link').addEventListener('input', () => $('link').setCustomValidity(''));
+$('unlink').addEventListener('click', () => { put(LINK, null); say(''); show(); });
+addEventListener('online', flush); document.addEventListener('visibilitychange', () => { if (!document.hidden) { show(); flush(); } });
+
+// the night over the valley
+const c = $('sky'), x = c.getContext('2d'), still = matchMedia('(prefers-reduced-motion:reduce)').matches; let S = [], L = [], w, h;
+function size() {
+  const k = Math.min(devicePixelRatio || 1, 2); w = innerWidth; h = innerHeight; c.width = w * k; c.height = h * k; x.setTransform(k, 0, 0, k, 0, 0);
+  S = Array.from({ length: 150 }, (_, i) => [((i * 0.754877) % 1) * w, ((i * 0.569840) % 1) * h * .82, .4 + ((i * .37) % 1) ** 3 * 1.3, i]); L = Array.from({ length: 9 }, (_, i) => [((i * .618 + .1) % 1) * w, (i * .381) % 1, 3 + (i % 3) * 1.8, i]); if (still) draw(0);
+}
+function draw(t) {
+  const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#080c28'); g.addColorStop(.6, '#1a1f52'); g.addColorStop(1, '#4b3566'); x.fillStyle = g; x.fillRect(0, 0, w, h);
+  for (const [a, b, r, i] of S) { x.globalAlpha = .45 + .35 * Math.sin(t / 900 + i); x.fillStyle = '#e8ecff'; x.beginPath(); x.arc(a, b, r, 0, 7); x.fill(); }
+  x.globalAlpha = 1;
+  [['#1b1c48', .84, 46, .006], ['#11132f', .91, 30, .011]].forEach(([col, y, a, f], j) => { x.fillStyle = col; x.beginPath(); x.moveTo(0, h); for (let i = 0; i <= w + 8; i += 8) x.lineTo(i, h * y - a * Math.abs(Math.sin(i * f + j * 2) + .4 * Math.sin(i * f * 2.7))); x.lineTo(w, h); x.fill(); });
+  for (const [a, p, r, i] of L) { const y = h * (1.05 - ((p + t / 90000) % 1) * 1.15), u = a + 14 * Math.sin(t / 4000 + i); x.fillStyle = 'rgba(255,165,75,.13)'; x.beginPath(); x.arc(u, y, r * 3.4, 0, 7); x.fill(); x.fillStyle = '#ffb45c'; x.beginPath(); x.roundRect(u - r * .7, y - r, r * 1.4, r * 2, r * .5); x.fill(); }
+  if (!still) requestAnimationFrame(draw);
+}
+addEventListener('resize', size); size(); if (!still) requestAnimationFrame(draw); show(); if (good(get(LINK) || '')) flush();
+</script>
+</body>
+</html>
