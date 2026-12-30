@@ -31,7 +31,7 @@ def _mix(parts, seconds):
 
 class Sound:
     def __init__(self):
-        self.on, self.bank = False, {}
+        self.on, self.muted, self.bank = False, False, {}
         try:
             if not pygame.mixer.get_init(): pygame.mixer.init(RATE, -16, 2)
             if pygame.mixer.get_init() != (RATE, -16, 2): return
@@ -45,8 +45,16 @@ class Sound:
         rise = np.arange(int(RATE * 1.4)) / RATE
         air = _noise(1.4, 500, 3500, 6) * np.sin(np.pi * rise / 1.4) ** 2 * 1.4
         self._add("light", _mix([(0, air), *((0.25 + 0.11 * i, _bell(p, 2.0, 0.6)) for i, p in enumerate((523.25, 659.25, 783.99, 1046.5, 1318.5)))], 3.2), None, 0.36)
-        self._add("gate", _mix([(0, air), (0.1, 1.2 * _bell(196.0, 2.8, 0.5)), (0.35, _bell(392.0, 2.4)), (0.55, _bell(587.33, 2.2))], 3.2), None, 0.40)
-        self.on = True
+        # every note belongs to one pentatonic scale (C D E G A), so whatever sounds together fits together; each gate has its own small tune
+        C, D, E, G, A = 261.63, 293.66, 329.63, 392.0, 440.0
+        for i, (tune, bright) in enumerate((((E, G, A, 2 * C, 2 * E), 1.0), ((C, E, G, 2 * C, 2 * D), 0.7), ((A, G, E, D, C), 0.45), ((2 * A, 2 * E, 2 * D, 2 * A, 4 * C), 0.25))):
+            self._add(f"gate{i}", _mix([(0, 0.8 * air), (0.05, 0.8 * _bell(tune[0] / 2, 3.0, 0.4)), *((0.2 + 0.17 * j, _bell(p, 2.6, bright)) for j, p in enumerate(tune))], 4.0), None, 0.40)
+        for i, p in enumerate((C, D, E, G, A)):                                 # a lantern: low and warm.  A letter (bell): high and clear
+            self._add(f"lantern{i}", _mix([(0, _bell(p, 2.8, 0.35)), (0.02, 0.5 * _bell(p * 1.5, 2.2, 0.2))], 3.0), None, 0.34)
+        s = 9.0; drops = np.zeros(int(RATE * s)); r = np.random.default_rng(8)
+        for at in r.integers(0, len(drops) - 2000, 900): n = np.arange(900); drops[at:at + 900] += r.uniform(0.2, 1) ** 3 * np.sin(2 * np.pi * r.uniform(900, 2600) * n / RATE) * np.exp(-n / 130)
+        hiss = lambda k: 0.75 * _noise(s, 900, 7000, k) + 0.35 * _noise(s, 200, 900, k + 1); self._add("rain", hiss(20) + 0.30 * drops, hiss(22) + 0.30 * np.roll(drops, 9000), 0.42)
+        self.on = True; self.wet = 0.0; self.bank["rain"].set_volume(0.0); self.bank["rain"].play(loops=-1)
         self.bank["valley"].play(loops=-1, fade_ms=2500)
 
     def _add(self, name, left, right, volume):
@@ -56,7 +64,11 @@ class Sound:
     def play(self, name):
         if self.on: self.bank[name].play()
 
+    def rain(self, k):
+        """0 = dry, 1 = rain"""
+        if self.on and abs(k - self.wet) > 0.01: self.wet = k; self.bank["rain"].set_volume(0.0 if self.muted else k)
+
     def toggle(self):
         if not self.on: return
-        (pygame.mixer.pause if (v := self.bank["valley"].get_volume()) > 0 else pygame.mixer.unpause)()
-        for s in self.bank.values(): s.set_volume(0.0 if v > 0 else 1.0)
+        self.muted = not self.muted
+        for name, s in self.bank.items(): s.set_volume(0.0 if self.muted else self.wet if name == "rain" else 1.0)

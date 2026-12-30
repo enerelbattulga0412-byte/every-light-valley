@@ -1,21 +1,24 @@
 """
 The year inside the valley: 90 stone lanterns climbing the hill, letters in the lotus flowers, wishes as stars and rare flowers,
-four season gates, the fairy who flies ahead of you and the butterfly who shows the way.  What is lit comes from diary.py.
+four season gates, goals as lights over the pavilion and columns on the hilltop tower, the hero cherry tree, the weather of the mood,
+the fairy who flies ahead of you and the butterfly who shows the way.  What is lit comes from diary.py, the shapes from Blender (models.py).
+The hero tree and its seasons that climb from the roots come from "One tree · four seasons" by @arpita_techai.
 """
 import math, os
 import numpy as np
 import moderngl
-from PIL import Image, ImageDraw, ImageFont
+import models
 
 LAMPS = 90
 TRAIL = (-78.0, -332.0)                       # the path runs down the valley on the right bank and climbs to the top of the hill
 GATES = [(-94.0, 0), (-102.0, 1), (-110.0, 2), (-118.0, 3)]     # (z, season), on the left bank
 GATE_OFF = 11.6
-COLOURS = [(0.55, 0.85, 1.25), (1.25, 0.60, 0.85), (0.55, 1.15, 0.62), (1.30, 0.72, 0.28)]       # winter, spring, summer, autumn
-MOODS = [dict(air=(0.88, 0.97, 1.14), water_tint=(0.80, 0.98, 1.22), snow=1.0, autumn=0.0),
-         dict(air=(1.0, 1.0, 1.0), water_tint=(1.0, 1.0, 1.0), snow=0.0, autumn=0.0),
-         dict(air=(0.98, 1.07, 0.92), water_tint=(0.72, 1.18, 0.95), snow=0.0, autumn=0.0),
-         dict(air=(1.10, 0.94, 0.80), water_tint=(1.18, 0.88, 0.62), snow=0.0, autumn=1.0)]
+COLOURS = [(1.25, 0.60, 0.85), (0.55, 1.15, 0.50), (1.35, 0.80, 0.24), (0.55, 0.85, 1.25)]       # I blossom, II green, III gold, IV snow
+MOODS = [dict(air=(1.0, 1.0, 1.0), water_tint=(1.0, 1.0, 1.0)), dict(air=(0.98, 1.06, 0.93), water_tint=(0.72, 1.18, 0.95)),
+         dict(air=(1.09, 0.97, 0.80), water_tint=(1.12, 0.92, 0.66)), dict(air=(0.88, 0.97, 1.14), water_tint=(0.80, 0.98, 1.22))]
+TREE_Z, BRIDGE_Z = -215.0, -150.0              # the island with the hero tree; the bridge
+PAVILION, TOWER = (-162.0, -15.8), (-338.0, 69.0)                  # (z, how far from the middle of the river)
+SPOTS = [(*PAVILION, 3.9), (*TOWER, 2.9), (BRIDGE_Z, 10.0, 2.0), (BRIDGE_Z, -10.0, 2.0)]
 
 
 def trail_off(z):
@@ -29,6 +32,7 @@ def keep_clear(x, z, river_x, margin=0.0):
     x, z = np.asarray(x, "f8"), np.asarray(z, "f8"); d = x - river_x(z) - trail_off(z)
     ok = ~((d > -1.0 - margin) & (d < 1.75 + margin) & (z < TRAIL[0] + 2 + margin) & (z > TRAIL[1] - 2 - margin))
     for gz, _ in GATES: ok &= np.hypot(x - (river_x(gz) - GATE_OFF), z - gz) > 2.1 + margin
+    for sz, off, rad in SPOTS: ok &= np.hypot(x - river_x(sz) - off, z - sz) > rad + margin
     return ok
 
 
@@ -50,48 +54,44 @@ in vec3 in_pos; in vec2 in_uv; in vec4 in_col; uniform mat4 vp; out vec2 uv; out
 void main(){ uv = in_uv; col = in_col; wp = in_pos; gl_Position = vp * vec4(in_pos, 1.0); }
 """
 GATE_FS = """
-in vec2 uv; in vec4 col; in vec3 wp; uniform sampler2D tex; uniform float here; out vec4 frag;    // col.a: which season
+in vec2 uv; in vec4 col; in vec3 wp; uniform float here; out vec4 frag;    // col.a: which season
 void main(){
   vec2 q = uv * vec2(1.0, 1.35); float s = col.a;
   float w = fbm(q * 3.0 + vec2(0.0, -time * 0.35) + s * 7.0), v = fbm(q * 5.0 + w * 2.5 + time * 0.15);
   float edge = smoothstep(0.0, 0.10, uv.x) * smoothstep(1.0, 0.90, uv.x) * smoothstep(0.0, 0.04, uv.y) * smoothstep(1.0, 0.93, uv.y);
   float rim = 1.0 - edge, on = abs(here - s) < 0.5 ? 1.0 : 0.0;
   vec3 c = col.rgb * (0.16 + 0.75 * smoothstep(0.42, 0.75, v) + rim * 0.9) * (0.75 + 0.5 * on);
-  vec2 g = (uv - vec2(0.5, 0.60)) / vec2(0.60, 0.40) + 0.5;
-  float sign_ = 0.0; if (all(greaterThan(g, vec2(0.0))) && all(lessThan(g, vec2(1.0)))) sign_ = texture(tex, vec2((g.x + s) / 4.0, 1.0 - g.y)).r;
-  c += vec3(1.0, 0.94, 0.82) * sign_ * (0.75 + 0.35 * on);
-  float a = 0.30 + 0.25 * v + 0.45 * sign_;
+  float a = 0.30 + 0.25 * v; c *= 1.0 - 0.45 * day;
   frag = vec4(c, a);
 }
 """
 
 
-def fairy_pictures(n=512):
-    """the fairy, seen from behind: a small figure of light in a flower dress, and her wings"""
-    k = 2; S = n * k
-    body = Image.new("RGBA", (S, S), (0, 0, 0, 0)); d = ImageDraw.Draw(body); P = lambda *q: [(x * S, y * S) for x, y in q]
-    line = lambda a, b, w, c: (d.line(P(a, b), fill=c, width=int(w * S)), [d.ellipse((x * S - w * S / 2, y * S - w * S / 2, x * S + w * S / 2, y * S + w * S / 2), fill=c) for x, y in (a, b)])
-    skin, hair = (255, 226, 190, 255), (196, 112, 58, 255)
-    for a, b, c in (((.475, .66), (.462, .80), (.445, .93)), ((.525, .66), (.545, .79), (.575, .90))): line(a, b, .026, skin); line(b, c, .021, skin)
-    for a, b, c in (((.455, .37), (.375, .45), (.31, .41)), ((.545, .37), (.625, .46), (.70, .43))): line(a, b, .021, skin); line(b, c, .017, skin)
-    line((.5, .27), (.5, .34), .03, skin)
-    for i, ang in enumerate((-46, 46, -30, 30, -15, 15, 0)):                      # the dress: petals of a cosmos
-        a = math.radians(ang); L, w = .31 - .02 * abs(i % 3 - 1), .058; ax, ay = math.sin(a), math.cos(a); pts = []
-        for t in np.linspace(0, 1, 24): pts.append((.5 + ax * L * t + ay * w * math.sin(math.pi * t ** .75), .465 + ay * L * t - ax * w * math.sin(math.pi * t ** .75)))
-        for t in np.linspace(1, 0, 24): pts.append((.5 + ax * L * t - ay * w * math.sin(math.pi * t ** .75), .465 + ay * L * t + ax * w * math.sin(math.pi * t ** .75)))
-        d.polygon(P(*pts), fill=((255, 150, 190, 255), (255, 176, 204, 255), (255, 200, 216, 255))[i // 2 % 3], outline=(255, 226, 170, 255), width=int(.004 * S))
-    d.polygon(P((.452, .345), (.548, .345), (.535, .43), (.54, .49), (.46, .49), (.465, .43)), fill=(255, 132, 178, 255))
-    d.ellipse((.437 * S, .155 * S, .563 * S, .295 * S), fill=hair); d.ellipse((.462 * S, .098 * S, .538 * S, .176 * S), fill=(214, 130, 70, 255))      # hair, tied up
-    for x, y in ((.452, .185), (.476, .168), (.5, .163), (.524, .168), (.548, .185)): d.ellipse(((x - .013) * S, (y - .013) * S, (x + .013) * S, (y + .013) * S), fill=(255, 240, 190, 255))
-    wings = Image.new("RGBA", (S, S), (0, 0, 0, 0)); w = ImageDraw.Draw(wings)
-    for side in (-1, 1):
-        for ang, L, wd, c in ((52, .47, .105, (190, 236, 255, 175)), (112, .33, .080, (255, 214, 240, 175))):
-            a = math.radians(ang); ax, ay = side * math.sin(a), -math.cos(a); edge = []
-            for t in np.linspace(0, 2, 60):
-                u = t if t <= 1 else 2 - t; q = wd * math.sin(math.pi * u ** 1.5) * (1 if t <= 1 else -1); edge.append((.5 + ax * L * u - ay * q, .40 + ay * L * u + ax * q))
-            w.polygon(P(*edge), fill=c, outline=(255, 246, 214, 255), width=int(.006 * S))
-            for off in (-.5, 0, .5): w.line(P(*[(.5 + ax * L * u - ay * off * wd * math.sin(math.pi * u ** 1.5), .40 + ay * L * u + ax * off * wd * math.sin(math.pi * u ** 1.5)) for u in np.linspace(0, .97, 20)]), fill=(255, 250, 230, 190), width=int(.003 * S))
-    return [im.resize((n, n), Image.LANCZOS) for im in (body, wings)]
+BEAM_VS = """
+#version 330
+in vec2 in_corner; in vec3 i_pos; in vec3 i_col; in vec2 i_size; uniform mat4 vp; uniform vec3 cam_right; out vec2 q; out vec3 col;
+void main(){ q = in_corner; col = i_col; vec3 r = normalize(vec3(cam_right.x, 0.0, cam_right.z)); gl_Position = vp * vec4(i_pos + r * in_corner.x * i_size.x + vec3(0.0, (in_corner.y * 0.5 + 0.5) * i_size.y, 0.0), 1.0); }
+"""
+BEAM_FS = """
+#version 330
+in vec2 q; in vec3 col; uniform float gain; out vec4 frag;
+void main(){ float x = q.x * q.x, h = q.y * 0.5 + 0.5; frag = vec4(col * gain * (exp(-x * 40.0) * 0.9 + exp(-x * 6.0) * 0.28) * (1.0 - x) * pow(1.0 - h, 1.3) * smoothstep(0.0, 0.01, h), 0.0); }
+"""
+RAIN_VS = """
+in vec2 in_corner; in vec4 i_seed; uniform mat4 vp; uniform vec3 cam_right; out float a; out float flake; out vec2 q;
+void main(){
+  vec3 box = vec3(26.0, 15.0, 26.0); vec3 p0 = i_seed.xyz * box; vec3 wp = cam_pos; flake = snow;
+  p0.y -= time * mix(13.0 + 4.0 * i_seed.w, 1.6 + i_seed.w, flake); p0.x += mix(0.0, sin(time * 0.9 + i_seed.w * 20.0) * 0.8, flake);
+  vec3 p = mod(p0 - cam_pos, box) - box * 0.5 + cam_pos;
+  float d = distance(p, cam_pos); vec2 s = mix(vec2(0.0045 + 0.0006 * d, 0.30), vec2(0.030), flake);
+  p += cam_right * in_corner.x * s.x + vec3(0.05, 1.0, 0.0) * in_corner.y * s.y; q = in_corner;
+  a = smoothstep(0.7, 2.5, d) * smoothstep(13.0, 8.0, d); if (p.y < 0.0) a = 0.0; gl_Position = vp * vec4(p, 1.0);
+}
+"""
+RAIN_FS = """
+in float a; in float flake; in vec2 q; out vec4 frag;
+void main(){ float m = flake > 0.5 ? smoothstep(1.0, 0.3, length(q)) * 0.9 : (1.0 - q.y * q.y) * 0.30; float k = a * m * rain; frag = vec4((vec3(0.62, 0.70, 0.82) * mix(vec3(1.0), tint, 0.75) + 0.05) * k, k * 0.7); }
+"""
 
 
 class Story:
@@ -101,80 +101,94 @@ class Story:
         self.rx, self.bank_frame = v["rx"], v["bank_frame"]
         self.p_light = ctx.program(vertex_shader=LIGHT_VS, fragment_shader=LIGHT_FS)
         self.p_gate = ctx.program(vertex_shader=GATE_VS, fragment_shader=v["COMMON"] + GATE_FS)
-        world.world_progs += [self.p_light, self.p_gate]
+        P = lambda vs, fs: ctx.program(vertex_shader=vs, fragment_shader=fs); C = v["COMMON"]
+        self.p_model, self.p_model_d = P(models.MODEL_VS, C + models.MODEL_FS), P(models.MODEL_VS, models.DEPTH_FS)
+        self.p_beam, self.p_rain = P(BEAM_VS, BEAM_FS), P(v["COMMON_VS"] + RAIN_VS, C + RAIN_FS)
+        world.world_progs += [self.p_light, self.p_gate, self.p_model, self.p_beam, self.p_rain]; world.depth_progs += [self.p_model_d]
         self.season, self.save = 0, None
-        self.mood = {k: np.array(x, "f8") for k, x in MOODS[1].items()}; self.dim = self.dim_goal = 0.0; self.flash = 0.0
+        self.mood = {k: np.array(x, "f8") for k, x in MOODS[0].items()}; self.dim = self.dim_goal = 0.0; self.flash = 0.0
         self.lit, self.lit_goal = np.zeros(LAMPS), np.zeros(LAMPS)
         self.letters, self.days, self.wishes, self.beams = [], {}, [], []
         self.fairy, self.fairy_v, self.trailing, self.show_fairy = np.array([0.0, 40.0, 0.0]), np.zeros(3), [], 0.0
         self.guide, self.guide_goal, self.guide_left = None, None, 0.0
         self.time, self.night, self.day = 0.0, 0.0, 0.0
+        self.old_season, self.wave, self.wave_at, self.climb, self.mist, self.mist_t = 0, 1e4, (0.0, 0.0), 1e3, 0.0, 9.0      # the change of season
+        self.weather = self.weather_goal = 0.0        # -1 = rain and mist, 0 = as always, 1 = the clearest day
+        self.goals = []
         self.perch = None                             # where the fairy sits while she reads
         self._build()
 
     # ── building ──
     def _build(self):
         ctx, w = self.ctx, self.w; at = lambda x, z: float(w.hat(np.float32(x), np.float32(z))); R = np.random.default_rng(9)
-        stone, rope, gate = [], [], []
-
-        def box(c, ax, az, hx, hy, hz):
-            """a stone block: centre, two directions along the ground, half sizes"""
-            c, ax, az = np.array(c, float), np.array(ax, float), np.array(az, float); up = np.array([0, 1.0, 0]); s0 = R.random() * 5
-            for n, a, b, hn, ha, hb in ((ax, az, up, hx, hz, hy), (-ax, az, up, hx, hz, hy), (az, ax, up, hz, hx, hy), (-az, ax, up, hz, hx, hy), (up, ax, az, hy, hx, hz), (-up, ax, az, hy, hx, hz)):
-                q = lambda i, j: (*(c + n * hn + a * ha * i + b * hb * j), *n, s0 + ha * i * 0.5, s0 + hb * j * 0.5)
-                for i, j in ((-1, -1), (1, -1), (-1, 1), (1, -1), (1, 1), (-1, 1)): stone.append(q(i, j))
+        gate = []; copies = lambda name, rows: models.Copies(ctx, self.p_model, name, rows, self.p_model_d)
 
         # the path: flat stones, and a lantern stand beside every 90th part of it
-        zs = np.linspace(TRAIL[0], TRAIL[1], 290); xs = np.array([self.rx(z) for z in zs]) + trail_off(zs)
+        zs = np.linspace(TRAIL[0], TRAIL[1], 290); xs = np.array([self.rx(z) for z in zs]) + trail_off(zs); slabs = [[], []]
         for i, (x, z) in enumerate(zip(xs, zs)):
             j = min(i, len(zs) - 2); d = np.array([xs[j + 1] - xs[j], 0, zs[j + 1] - zs[j]]); d /= np.linalg.norm(d); s = np.array([-d[2], 0, d[0]])
             a = R.uniform(-0.25, 0.25); dx = d * math.cos(a) + s * math.sin(a); dz = s * math.cos(a) - d * math.sin(a); x += R.uniform(-0.12, 0.12)
             top = max(at(x + p * dx[0] * .3 + q * dz[0] * .42, z + p * dx[2] * .3 + q * dz[2] * .42) for p in (-1, 1) for q in (-1, 1))
-            box((x, top - 0.10, z), dx, dz, R.uniform(0.27, 0.36), 0.14, R.uniform(0.40, 0.52))
-        self.lamps = np.zeros((LAMPS, 3)); ex, ez = np.array([1.0, 0, 0]), np.array([0, 0, 1.0])
+            slabs[i % 2].append((x, top - 0.045, z, math.atan2(dx[0], dx[2]) , R.uniform(0.86, 1.08), R.random(), 0))
+        self.slabs = [copies("slab_" + "ab"[k], v) for k, v in enumerate(slabs)]
+        # 90 stone lanterns of four kinds; self.lamps = the fire inside each of them
+        spots = models.points(); self.lamps = np.zeros((LAMPS, 3)); kinds = [[], [], [], []]; self.kind_of = [[], [], [], []]; hang = []
         for i, z in enumerate(np.linspace(TRAIL[0] - 0.5, TRAIL[1], LAMPS)):
-            x = self.rx(z) + float(trail_off(z)) + 1.05; y = at(x, z)
-            box((x, y + 0.02, z), ex, ez, 0.27, 0.16, 0.27); box((x, y + 0.45, z), ex, ez, 0.12, 0.30, 0.12); box((x, y + 0.80, z), ex, ez, 0.25, 0.055, 0.25)
-            self.lamps[i] = x, y + 1.17, z
-            w.blocks.append((x, z, 0.42, 1.2))
-        self.lamp_inst = np.zeros((LAMPS, 7), "f4"); self.lamp_inst[:, :3] = self.lamps; self.lamp_inst[:, 3] = 0.40; self.lamp_inst[:, 5] = R.random(LAMPS)
-        self.lamp_buf = ctx.buffer(self.lamp_inst.tobytes(), dynamic=True)
-        sprite = lambda buf: ctx.vertex_array(w.p_sprite, [(w._quad(), "2f", "in_corner"), (buf, "3f 4f/i", "i_pos", "i_p")])
-        self.lamp_va = sprite(self.lamp_buf)
+            x = self.rx(z) + float(trail_off(z)) + 1.05; y = at(x, z); k = int(R.choice(4, p=(0.36, 0.26, 0.20, 0.18))); turn, size = R.uniform(-0.5, 0.5), R.uniform(1.12, 1.30)
+            kinds[k].append((x, y, z, turn, size, R.random(), 0)); self.kind_of[k].append(i)
+            self.lamps[i] = models.place(np.array(spots["toro_core"][k]) * size, (x, y, z), turn); w.blocks.append((x, z, 0.42, 1.2))
+        self.toro = [copies("toro_" + "abcd"[k], kinds[k]) for k in range(4)]
+        self.still = []                                                       # what stands in one place
+        def stand(name, p, turn, hung=()):
+            self.still.append(copies(name, [(*p, turn, 1.0, 0.0, 1.0)])); hang.extend((*models.place(h, p, turn), R.uniform(0, 6), 1.0) for h in hung)
 
         # the gates: two pillars, a double beam, a rope, and the light of a season between them
         self.gates = []
         for z, s in GATES:
             c = np.array([self.rx(z) - GATE_OFF, 0, z]); _, out, _ = self.bank_frame(z, -1)
             n = out * 0.66 + np.array([0, 0, -0.75]); n /= np.linalg.norm(n); a = np.array([-n[2], 0, n[0]]); y = at(c[0], c[2]); c[1] = y      # n: the way through
-            for k in (-1, 1):
-                p = c + a * 1.38 * k; g = at(p[0], p[2])
-                box(p + [0, g - y + 0.05, 0], a, n, 0.34, 0.30, 0.34); box(p + [0, 1.65, 0], a, n, 0.20, 1.65, 0.20); w.blocks.append((p[0], p[2], 0.42, 3.4))
-            box(c + [0, 2.86, 0], a, n, 1.62, 0.10, 0.13); box(c + [0, 3.36, 0], a, n, 2.0, 0.13, 0.25); box(c + [0, 3.55, 0], a, n, 2.2, 0.06, 0.32)
-            t = np.linspace(-1, 1, 25); line = [c + a * 1.2 * k + n * 0.17 + np.array([0, 2.80 - 0.34 * (1 - k * k), 0]) for k in t]
-            for i in range(24):
-                d = line[i + 1] - line[i]; d /= np.linalg.norm(d); u = np.cross(n, d)
-                for j in range(6):
-                    e = lambda jj: n * math.cos(jj * math.pi / 3) + u * math.sin(jj * math.pi / 3)
-                    f = lambda ii, jj: (*(line[ii] + e(jj) * 0.05), *e(jj), ii * 0.45, jj / 6)
-                    rope += [f(i, j), f(i, j + 1), f(i + 1, j), f(i, j + 1), f(i + 1, j + 1), f(i + 1, j)]
+            for k in (-1, 1): p = c + a * 1.42 * k; w.blocks.append((p[0], p[2], 0.42, 3.4))
+            stand("gate_%d" % (s + 1), c, models.turn_to(a), spots["gate_%d" % (s + 1)])
+            self.numerals = getattr(self, "numerals", []) + [copies("numeral_%d" % (s + 1), [(*(c + [0, 1.62, 0]), models.turn_to(a), 0.95, R.random(), 1.0)])]
             f = lambda i, j: (*(c + a * 1.18 * i + np.array([0, 0.12 + 2.62 * j, 0])), i * 0.5 + 0.5, j, *COLOURS[s], float(s))
             gate += [f(-1, 0), f(1, 0), f(-1, 1), f(1, 0), f(1, 1), f(-1, 1)]
             self.gates.append((c, n, a, s))
-        solid = lambda data: ctx.vertex_array(w.p_tex, [(w._ibuf(np.array(data)), "3f 3f 2f", "in_pos", "in_nrm", "in_uv")])
-        self.stone, self.rope = solid(stone), solid(rope)
+        self.trees = [copies(name, rows) for name, rows in w.cherry_trees]
+        # the bridge, the pavilion of goals, the tower on the hilltop, the island and its tree
+        c, out, along = self.bank_frame(BRIDGE_Z, 1); self.bridge = (c, out, along); stand("bridge", c, models.turn_to(out), spots["bridge"])
+        x = self.rx(PAVILION[0]) + PAVILION[1]; self.pavilion = np.array([x, at(x, PAVILION[0]), PAVILION[0]]); stand("pavilion", self.pavilion, 0.0, spots["pavilion"])
+        for i in range(6): t = math.radians(60 * i + 30); w.blocks.append((x + 2.0 * math.cos(t), PAVILION[0] + 2.0 * math.sin(t), 0.35, 3.0))
+        x = self.rx(TOWER[0]) + TOWER[1]; self.tower = np.array([x, at(x, TOWER[0]), TOWER[0]]); stand("tower", self.tower, 0.4); w.blocks.append((x, TOWER[0], 2.0, 9.0))
+        self.tree = np.array([self.rx(TREE_Z), 0.0, TREE_Z]); stand("island", self.tree, 0.0); w.blocks.append((self.tree[0], TREE_Z, 0.95, 5.0))
+        self.hero = copies("hero_tree", [(*self.tree, 0.0, 1.0, 0.0, 0.0)])
+        hang += [(*(self.tree + h), R.uniform(0, 6), R.uniform(1.1, 1.6)) for h in np.array(spots["hero_hang"])]
+        self.hung = np.array([h[:3] for h in hang]); self.hang = copies("hang", [(*h[:4], h[4], R.random(), 1.0) for h in hang])
+        tw = np.array(spots["hero_twigs"]); n = 7800; pick = R.integers(0, len(tw), n); o = R.normal(0, 0.24, (n, 3)); p = tw[pick, :3] + o + self.tree; H = self.hung - [0, 0.75, 0]; ok = np.ones(n, bool)
+        for h in H: ok &= np.hypot(np.linalg.norm((p - h)[:, [0, 2]], axis=1), (p - h)[:, 1] * 0.7) > 1.0          # room for the lanterns
+        p, pick, n = p[ok], pick[ok], int(ok.sum())
+        w.twigs(np.concatenate([p, np.stack([R.uniform(0, 6.28, n), R.uniform(1.1, 1.8, n), R.random(n), tw[pick, 3], np.full(n, 5.0), np.ones(n), np.zeros(n)], 1)], 1), hero=1.0)
+        one = lambda name, mode, **k: models.Field(w, np.zeros((1, 10)), [(name, 1e6)], mode, shade=0, **k)
+        self.body, self.wings, self.leader = one("fairy_body", 8, rough=0.55, trans=0.12, ever=1.0), one("fairy_wings", 9, rough=0.25, trans=0.8, ever=1.0), one("butterfly_0", 2, rough=0.6, trans=0.6); self.face = 0.0; self.letter_f = self.wish_f = None
+        self.beam_buf = ctx.buffer(reserve=32 * 80, dynamic=True); self.beam_va = ctx.vertex_array(self.p_beam, [(w._quad(), "2f", "in_corner"), (self.beam_buf, "3f 3f 2f/i", "i_pos", "i_col", "i_size")])
+        self.drops_n = 2600; self.drops = ctx.vertex_array(self.p_rain, [(w._quad(), "2f", "in_corner"), (w._ibuf(R.random((self.drops_n, 4))), "4f/i", "i_seed")])
         self.gate = ctx.vertex_array(self.p_gate, [(w._ibuf(np.array(gate)), "3f 2f 4f", "in_pos", "in_uv", "in_col")])
-        im = Image.new("L", (1024, 256), 0); d = ImageDraw.Draw(im); font = ImageFont.load_default(170)
-        for i, r in enumerate(("I", "II", "III", "IV")): d.text((128 + 256 * i, 128), r, 255, font=font, anchor="mm")
-        self.signs = self._picture(im)
-        body, wings = fairy_pictures(); self.t_body, self.t_wings = self._picture(body), self._picture(wings)
-        self.one = ctx.buffer(reserve=28, dynamic=True); self.one_va = sprite(self.one)
-        self.light_buf = ctx.buffer(reserve=28 * 1200, dynamic=True); self.light_va = ctx.vertex_array(self.p_light, [(self.light_buf, "3f 3f 1f", "i_pos", "i_col", "i_size")])
-        self.letter_va = self.wish_va = self.wish_stem = None; self.grid = np.linspace(-1, 1, 6)
+        self.light_buf = ctx.buffer(reserve=28 * 2000, dynamic=True); self.light_va = ctx.vertex_array(self.p_light, [(self.light_buf, "3f 3f 1f", "i_pos", "i_col", "i_size")])
 
-    def _picture(self, im):
-        t = self.ctx.texture(im.size, len(im.getbands()), im.tobytes()); t.build_mipmaps(); t.filter = (moderngl.LINEAR_MIPMAP_LINEAR, moderngl.LINEAR); t.repeat_x = t.repeat_y = False
-        return t
+    def deck(self, x, z, y):
+        """the height of what we can stand on at x, z: the bridge, the island, the floor of the pavilion, or the ground y"""
+        c, out, along = self.bridge; dx, dz = x - c[0], z - c[2]; a, b = dx * out[0] + dz * out[2], dx * along[0] + dz * along[2]
+        if abs(a) < 9.6 and abs(b) < 1.15: y = max(y, 0.42 + 1.9 * (1 - (a / 9.6) ** 2))
+        d = math.hypot(x - self.tree[0], z - self.tree[2])
+        if d < 3.7: y = max(y, 0.74 * (1 - (d / 3.7) ** 2))
+        if math.hypot(x - self.pavilion[0], z - self.pavilion[2]) < 2.4: y = max(y, self.pavilion[1] + 0.46)
+        return y
+
+    def butterflies(self): return max(0.0, min(1.0, 0.6 + 0.8 * self.weather))
+
+    def change_season(self, save, season, gate):
+        """through a gate: mist on the glass, then the new season spreads from here over the whole valley and up the tree"""
+        old = self.season; self.set_save(save, season); self.old_season, self.wave, self.climb = old, 0.0, 0.0
+        c = self.gates[gate][0]; self.wave_at = (float(c[0]), float(c[2])); self.mist_t = 0.0
 
     # ── what the sheet says ──
     def set_save(self, save, season, animate=False):
@@ -186,6 +200,8 @@ class Story:
         if not animate: self.lit[:] = self.lit_goal
         # one letter for every note; each day has its own place on the river, so letters never move
         self.letters = [(np.array([self.rx(z) + 3.6 * math.sin(k * 2.4), 0.0, z]), k) for k, v in sorted(self.days.items()) if v[2] for z in [-70.0 - 2.75 * k]]
+        for p, k in self.letters:
+            if abs(p[2] - TREE_Z) < 7: p[0] = self.rx(p[2]) + math.copysign(5.9, math.sin(k * 2.4))       # around the island
         self.wishes = []
         for i, (text, done, note) in enumerate(save.wishes):
             if not done: continue
@@ -194,13 +210,11 @@ class Story:
             x = self.rx(z) + side * 9.0
             az, el = math.radians(-34 + 68 * ((i * 0.382 + 0.2) % 1)), math.radians(17 + 17 * ((i * 0.618) % 1))
             self.wishes.append((np.array([x, float(self.w.hat(np.float32(x), np.float32(z))) + 1.05, z]), text, note, np.array([math.sin(az) * math.cos(el), math.sin(el), -math.cos(az) * math.cos(el)])))
-        w = self.w; sprite = lambda a: self.ctx.vertex_array(w.p_sprite, [(w._quad(), "2f", "in_corner"), (w._ibuf(a), "3f 4f/i", "i_pos", "i_p")])
-        self.letter_va = sprite(np.array([(*p, 1.0, 0, k * 0.37 % 1, 0.8) for p, k in self.letters])) if self.letters else None
-        self.wish_va = None
-        if self.wishes:
-            V = w._ibuf(np.array([(*p, 0.16, 1.0, 0.86, 0.62, i % 4, i * 0.31 % 1, 1.0) for i, (p, *_) in enumerate(self.wishes)])); lay = (V, "3f 3f 4f/i", "i_pos", "i_col", "i_p"); g = self.grid
-            tri = np.array([(g[i + a], g[j + b]) for i in range(5) for j in range(5) for a, b in ((0, 0), (1, 0), (0, 1), (1, 0), (1, 1), (0, 1))])
-            self.wish_va = self.ctx.vertex_array(w.p_fairy, [(w._ibuf(tri), "2f", "in_corner"), lay]); self.wish_stem = self.ctx.vertex_array(w.p_fairy, [(w._quad(), "2f", "in_corner"), lay])
+        w = self.w; grown = lambda rows, name, size, **k: models.Field(w, rows, [(name + "_0", 9), (name + "_1", 30), (name + "_2", 400)], **k) if len(rows) else None
+        self.letter_f = grown([(*(p + [0, 0.03, 0]), k * 1.7, 0.62, k * 0.37 % 1, 0.55, 1.0, 0.92, 0.95) for p, k in self.letters], "lotus", 1, mode=1, rough=0.5, trans=0.8)
+        self.wish_f = grown([(p[0], p[1] - 1.07, p[2], i, 1.45, 0.02 + i * 0.31 % 0.1, 0, 1.0, 0.86, 0.62) for i, (p, *_) in enumerate(self.wishes)], "anemone", 1, mode=0, rough=0.6, trans=0.8, blink=0.001)
+        # goals: a ring of lights over the pavilion, brighter as they grow; a finished one also raises a column of light on the tower
+        n = max(1, len(save.goals)); self.goals = [(self.pavilion + np.array([1.9 * math.cos(i / n * 6.283), 5.0 + 0.55 * (i % 3), 1.9 * math.sin(i / n * 6.283)]), *g) for i, g in enumerate(save.goals)]
         new_lamps = [k for k in lit if k not in was] if not changed else []
         if animate:
             self.beams = [(self.lamps[k], self.time + 0.10 * i) for i, k in enumerate(new_lamps[-12:])]; self.flash = 0.55 if new_lamps or set(self.days) - old else 0.15
@@ -216,6 +230,10 @@ class Story:
         """eye, aim: where we are and which way we look (None during the opening flight). Returns "found" when the butterfly has brought us there"""
         self.time += dt; to = lambda r: 1 - math.exp(-r * dt); done = None
         for k, goal in MOODS[self.season].items(): self.mood[k] = self.mood[k] + (np.array(goal) - self.mood[k]) * to(1.6)
+        self.weather += (self.weather_goal - self.weather) * to(0.7); self.mist_t += dt; self.mist = math.sin(math.pi * min(1.0, self.mist_t / 1.9)) ** 1.5
+        if self.wave < 900:
+            self.wave += (6 + self.wave * 0.75) * dt
+            if self.wave > math.hypot(self.tree[0] - self.wave_at[0], self.tree[2] - self.wave_at[1]) - 3: self.climb += 7.5 * dt
         self.dim += (self.dim_goal - self.dim) * to(0.8); self.flash *= math.exp(-2.2 * dt)
         wait = np.zeros(LAMPS, bool)
         for p, s in self.beams: wait |= (self.lamps == p).all(1) & (self.time < s + 0.9)
@@ -229,6 +247,7 @@ class Story:
             goal[1] = max(goal[1], self.w.floor(goal[0], goal[2]) + 0.75)
             if np.linalg.norm(self.fairy - eye) > 30: self.fairy = goal + np.array([0, 2.0, 0])
             old = self.fairy; self.fairy = old + (goal - old) * to(5.5); self.fairy_v = (self.fairy - old) / max(dt, 1e-3)
+            look = eye - self.fairy if self.perch is not None and math.dist(self.perch, eye) < 5.5 else aim + 0.25 * self.fairy_v; turn = (math.atan2(look[0], look[2]) - self.face + math.pi) % (2 * math.pi) - math.pi; self.face += turn * to(3.5)      # she turns to you when she reads
             self.trailing = [q for q in self.trailing if t - q[1] < 1.5]
             if not self.trailing or t - self.trailing[-1][1] > 0.035:
                 r = np.random.default_rng(int(t * 1000)).normal(0, 1, 3); self.trailing.append((self.fairy + r * 0.07, t, r))
@@ -245,8 +264,14 @@ class Story:
     def uniforms(self, light):
         """the season and the silence, on top of the time of day"""
         self.night, self.day = light["night"], light["day"]; dark = 1 - self.dim; out = dict(light); out["tint"] = tuple(float(a * b * dark) for a, b in zip(light["tint"], self.mood["air"]))
-        out.update(air=tuple(float(a * (0.35 + 0.65 * dark)) for a in self.mood["air"]), water_tint=tuple(float(a) for a in self.mood["water_tint"]), snow=float(self.mood["snow"]), autumn=float(self.mood["autumn"]))
+        w = self.weather; low, high = max(0.0, -w), max(0.0, w); on = 1.0 if self.wave < 900 else 0.0; four = lambda s: tuple(float(s == i) for i in range(4))
+        out["sun_col"] = tuple(float(a * dark * (1 - 0.88 * low)) for a in light["sun_col"]); out["tint"] = tuple(float(a * (1 - 0.34 * low + 0.10 * high)) for a in out["tint"]); out["key"] = tuple(float(a * (1 - 0.8 * low)) for a in light["key"])
+        out.update(season_a=four(self.old_season), season_b=four(self.season), wave_at=self.wave_at, wave_r=float(self.wave), wave_col=tuple(float(a * on * max(0.0, 1 - self.wave / 520)) for a in COLOURS[self.season]),
+                   haze=float(low - 0.35 * high), gloom=float(low * 0.9), rain=self.rain(), murk=float(1 + 0.9 * low - 0.5 * high))
+        out.update(air=tuple(float(a * (0.35 + 0.65 * dark)) for a in self.mood["air"]), water_tint=tuple(float(a) for a in self.mood["water_tint"]))
         return out
+
+    def rain(self): k = max(0.0, min(1.0, (-self.weather - 0.25) / 0.5)); return float(k * k * (3 - 2 * k))
 
     def passed(self, old, new):
         """the season whose gate lies between two steps, or None"""
@@ -258,7 +283,7 @@ class Story:
     def near(self):
         """what the fairy is looking at: ("letter" / "lamp" / "wish", its number) or None"""
         f, best = self.fairy, (9.0, None)
-        for kind, reach, items in (("letter", 2.3, [(p + [0, 0.7, 0], k) for p, k in self.letters]), ("wish", 1.7, [(q[0], i) for i, q in enumerate(self.wishes)]), ("lamp", 1.7, [(p, k) for k, p in enumerate(self.lamps)])):
+        for kind, reach, items in (("letter", 2.3, [(p + [0, 0.7, 0], k) for p, k in self.letters]), ("wish", 1.7, [(q[0], i) for i, q in enumerate(self.wishes)]), ("goal", 1.5, [(q[0], i) for i, q in enumerate(self.goals)]), ("lamp", 1.7, [(p, k) for k, p in enumerate(self.lamps)])):
             for p, k in items:
                 d = math.dist(p, f) / reach
                 if d < min(1.0, best[0]): best = (d, (kind, k))
@@ -267,45 +292,71 @@ class Story:
     def pick(self, o, d):
         """what the mouse points at, along the ray o + d: a list of places to walk through, or None"""
         best = (1e9, None); self.perch = None; o, d = np.array(o, float), np.array(d, float)
-        spots = [(p + [0, 0.5, 0], 0.75, None) for p, _ in self.letters] + [(p, 0.6, None) for p in self.lamps] + [(q[0], 0.6, None) for q in self.wishes] + [(c + [0, 1.5, 0], 1.45, n) for c, n, a, s in self.gates]
+        spots = [(p + [0, 0.5, 0], 0.75, None) for p, _ in self.letters] + [(p, 0.6, None) for p in self.lamps] + [(q[0], 0.6, None) for q in self.wishes] + [(q[0], 0.45, None) for q in self.goals] + [(c + [0, 1.5, 0], 1.45, n) for c, n, a, s in self.gates]
         for p, r, n in spots:
             k = float((p - o) @ d)
             if 0.5 < k < min(70, best[0]) and np.linalg.norm(o + d * k - p) < r + k * 0.006:
                 if n is None: best = (k, [(float(p[0]), float(p[2]))]); self.perch = p.copy()
                 else:
-                    self.perch = None; s = 1.0 if (p - o) @ n > 0 else -1.0; best = (k, [(p[0] - n[0] * 3.2 * s, p[2] - n[2] * 3.2 * s), (p[0] + n[0] * 3.4 * s, p[2] + n[2] * 3.4 * s)])
+                    self.perch = None; s = 1.0 if (p - o) @ n > 0 else -1.0; best = (k, [(p[0] - n[0] * 3.2 * s, p[2] - n[2] * 3.2 * s), (p[0] + n[0] * 3.4 * s, p[2] + n[2] * 3.4 * s)] + ([(self.rx(p[2] - 14), p[2] - 14)] if s > 0 else []))      # and back out to the river, to see the new season
         return best[1]
 
     # ── drawing (called by Valley) ──
-    def _one(self, prog, tex, kind, p, size, angle, phase, extra):
-        self.one.write(np.array([*p, size, angle, phase, extra], "f4").tobytes()); prog["kind"].value = kind; tex.use(0); self.one_va.render(moderngl.TRIANGLE_STRIP, instances=1)
+    def _things(self): return [*self.slabs, *self.toro, *self.still, *self.trees, self.hero, self.hang]
+
+    def draw_shade(self):
+        p = self.p_model_d
+        for k in self._things():
+            if "sway" in p: p["sway"].value = 1.0 if k is self.hang else 0.0
+            k.draw_shade()
+        if self.show_fairy > 0.5 and self.body.n[0]: self.body.n[1] = 1; self.body.buf[1].write(self.body.last); self.body.draw_shade(0)
 
     def draw_solid(self, reflection):
-        w = self.w; w.p_tex["tex"].value = 0
-        w.tex["stone"].use(0); self.stone.render(); w.tex["rope"].use(0); self.rope.render()
+        w = self.w; m = self.p_model
+        for k, ids in zip(self.toro, self.kind_of): k.light(self.lit[ids])
+        m["sway"].value = 0.0; m["front"].value = 1e3 if self.wave >= 900 else self.climb; m["warm"].value = 0.85; m["grain"].value = 1
+        for k in self.toro: k.draw()
+        m["warm"].value = 0.0
+        for k in self.slabs: k.draw()
+        for i, k in enumerate(self.still): m["grain"].value = (2, 1, 2, 1, 2, 0, 1, 0)[i] if i < 8 else 0; k.draw()      # wood, stone, wood, stone / bridge, pavilion, tower, island
+        m["grain"].value = 2; self.hero.draw()
+        for k in self.trees: k.draw()
+        m["grain"].value = 0; m["sway"].value = 1.0; self.hang.draw(); m["sway"].value = 0.25
+        for k in self.numerals: k.draw()
         if reflection: return
-        if self.wish_va:
-            f = w.p_fairy; w.tex["fairy"].use(0); f["stem"].value = 0.0; self.wish_va.render(moderngl.TRIANGLES, instances=len(self.wishes))
-            f["stem"].value = 1.0; self.wish_stem.render(moderngl.TRIANGLE_STRIP, instances=len(self.wishes))
-        if self.letter_va:
-            w.p_sprite["kind"].value = 0; w.tex["lotus"].use(0); self.letter_va.render(moderngl.TRIANGLE_STRIP, instances=len(self.letters))
+        cam = w.last[0]
+        for f in (self.letter_f, self.wish_f):
+            if f: f.choose(cam, w.proj @ w.view); f.draw()
+        t = self.time
+        if self.guide is not None:
+            d = self.lamps[self.guide_goal] - self.guide; self._one(self.leader, self.guide + [0.25 * math.sin(t * 2.1), 0.18 * math.sin(t * 3.3), 0.2 * math.cos(t * 1.7)], math.atan2(-d[0], -d[2]), 0.17 * min(1.0, self.guide_left), 1.0, (1.0, 0.42, 0.05)); self.leader.draw()
+        if self.show_fairy > 0.02: self._one(self.body, self.fairy - [0, 0.34, 0], self.face, 0.62 * self.show_fairy, self._lean()); self.body.draw()
+
+    def _lean(self): return min(0.45, 0.06 + 0.05 * float(np.linalg.norm(self.fairy_v)))
+
+    def _one(self, f, p, turn, size, extra, col=(1.0, 1.0, 1.0)): row = np.array([[*p, turn, size, 0.03, extra, *col]], "f4"); f.last = row.tobytes(); f._put(0, row)
+
+    def draw_weather(self, reflection, cam, right):
+        if reflection or self.rain() < 0.02: return
+        ctx = self.ctx; ctx.enable(moderngl.BLEND); ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA; self.w.ms.depth_mask = False
+        self.p_rain["cam_right"].value = tuple(float(a) for a in right); self.drops.render(moderngl.TRIANGLE_STRIP, instances=self.drops_n); self.w.ms.depth_mask = True
 
     def draw_light(self, reflection, cam, px):
-        ctx, w, t = self.ctx, self.w, self.time; s = w.p_sprite
+        ctx, w, t = self.ctx, self.w, self.time
         ctx.enable(moderngl.BLEND); ctx.blend_func = moderngl.ONE, moderngl.ONE_MINUS_SRC_ALPHA
-        self.signs.use(0); self.p_gate["tex"].value = 0; self.p_gate["here"].value = float(self.season); self.gate.render()
-        self.lamp_inst[:, 6] = self.lit; self.lamp_buf.write(self.lamp_inst.tobytes()); s["kind"].value = 4; w.tex["lantern"].use(0)
-        self.lamp_va.render(moderngl.TRIANGLE_STRIP, instances=LAMPS)
-        if not reflection and self.guide is not None:
-            self._one(s, w.tex["butterfly"], 7, self.guide + [0.25 * math.sin(t * 2.1), 0.18 * math.sin(t * 3.3), 0.2 * math.cos(t * 1.7)], 0.42, 0.2 * math.sin(t * 1.3), 0.3, min(1.0, self.guide_left))
-        if not reflection and self.show_fairy > 0.02:
-            lean = max(-0.5, min(0.5, float(self.fairy_v @ np.array([-(self.fairy - cam)[2], 0, (self.fairy - cam)[0]])) * -0.04))
-            for tex, kind in ((self.t_wings, 7), (self.t_body, 6)): self._one(s, tex, kind, self.fairy, 0.40, lean, 0.1, self.show_fairy)
+        self.p_gate["here"].value = float(self.season); self.gate.render()
+        if not reflection and self.show_fairy > 0.02: self._one(self.wings, self.fairy - [0, 0.34, 0], self.face, 0.62 * self.show_fairy, self._lean()); self.wings.set["alpha"] = 0.62; w.ms.depth_mask = False; self.wings.draw(); w.ms.depth_mask = True
         # soft lights: lanterns, letters, the fairy's dust, wishes in the sky, a shaft of light on a new lantern
-        L = []; gain = 1 - 0.65 * self.day
+        L = []; gain = 0.55 * (1 - 0.8 * self.day); done = [i for i, g in enumerate(self.goals) if g[2] >= 1]
+        beams = [(*(self.tower + [0.95 * math.cos(j * 2.4), 8.4, 0.95 * math.sin(j * 2.4)]), 0.95, 0.66, 0.34, 1.5, 95 + 6 * math.sin(t * 0.7 + j)) for j in range(len(done))]
         for p, k in zip(self.lamps, self.lit):
-            if k > 0.02: L.append((*p, *(np.array([1.0, 0.56, 0.22]) * k * (0.62 + 0.05 * math.sin(t * 5 + p[2]))), 1.9)); L.append((p[0] - 0.5, p[1] - 0.7, p[2], 0.42 * k, 0.21 * k, 0.07 * k, 4.6))
+            if k > 0.02: L.append((*p, *(np.array([1.0, 0.56, 0.22]) * k * (0.62 + 0.05 * math.sin(t * 5 + p[2]))), 1.5)); L.append((p[0] - 0.5, p[1] - 0.7, p[2], 0.42 * k, 0.21 * k, 0.07 * k, 4.6))
         for p, k in self.letters: b = 0.5 + 0.14 * math.sin(t * 1.6 + k); L.append((p[0], 0.75, p[2], 1.0 * b, 0.55 * b, 0.72 * b, 2.3)); h = 1.35 + 0.10 * math.sin(t * 1.3 + k * 1.7); L.append((p[0], h, p[2], 1.9, 1.45, 0.75, 0.55)); L += [(p[0] + 0.22 * math.sin(j * 2.1 + t), 0.5 + (t * 0.35 + j * 0.33 + k * 0.1) % 1.0, p[2] + 0.22 * math.cos(j * 2.1 + t), 1.1, 0.8, 0.45, 0.10) for j in range(3)]
+        for p in self.hung: L.append((p[0], p[1] - 0.62, p[2], 0.42, 0.21, 0.08, 1.7))
+        for i, (p, _, done, _) in enumerate(self.goals):
+            b = 0.16 + 0.95 * done; q = p + [0, 0.10 * math.sin(t * 0.9 + i), 0]; L.append((*q, 1.25 * b, 0.86 * b, 0.42 * b, 0.55 + 0.75 * done))
+            if done >= 1: L += [(q[0] + 0.3 * math.sin(j * 2.1 + t * 1.5), q[1] + (t * 0.5 + j * 0.25) % 1.0, q[2] + 0.3 * math.cos(j * 2.1 + t * 1.5), 1.3, 1.0, 0.6, 0.10) for j in range(4)]
+        tall = sum(g[2] for g in self.goals) / max(1, len(self.goals)); L.append((*(self.tower + [0, 7.4, 0]), 0.5 + tall, 0.38 + 0.7 * tall, 0.2 + 0.4 * tall, 5.0))
         for p, *_ in self.wishes: L.append((*p, 0.12, 0.60, 0.48, 1.7))
         if not reflection:
             f = self.show_fairy; L.append((*self.fairy, 0.62 * f, 0.50 * f, 0.34 * f, 1.5))
@@ -315,7 +366,7 @@ class Story:
                 a = t - s0
                 if a > 0:
                     k = min(1, a * 2.5) * max(0, 1 - a / 3.2) ** 1.2
-                    for h in np.linspace(0, 26, 46): L.append((p[0], p[1] + h, p[2], *(np.array([1.0, 0.80, 0.50]) * k * 0.62 * (1 - h / 30)), 1.7))
+                    beams.append((*p, 1.5 * k, 1.15 * k, 0.65 * k, 0.75, 34))
                     for i in range(8): h = (i * 3.1 + 20 - a * 9) % 24; L.append((p[0] + 0.4 * math.sin(i * 2.4 + a * 3), p[1] + h, p[2] + 0.4 * math.cos(i * 2.4 + a * 3), 1.6 * k, 1.3 * k, 0.9 * k, 0.16))
         if self.night > 0.02 and self.wishes:
             for i, (_, _, _, d) in enumerate(self.wishes):
@@ -325,8 +376,11 @@ class Story:
             if a < 1.0:
                 d = self.wishes[n % len(self.wishes)][3]; way = np.array([0.50 if d[0] < 0 else -0.50, -0.22, 0.0])
                 for j in range(34): u = a - j * 0.011; q = d + np.array([0, 0.10, 0]) + way * u; L.append((*(cam + q / np.linalg.norm(q) * 900), *(np.array([1.2, 1.15, 1.0]) * self.night * math.sin(math.pi * a) * (1 - j / 34) ** 1.6 * (u > 0)), 15.0 - 0.3 * j))
+        if beams:
+            B = np.array(beams[:80], "f4"); ctx.blend_func = moderngl.ONE, moderngl.ONE; self.w.ms.depth_mask = self.w.refl.depth_mask = False; self.beam_buf.orphan(); self.beam_buf.write(B.tobytes())
+            self.p_beam["gain"].value = gain; self.p_beam["cam_right"].value = w.cam_right; self.beam_va.render(moderngl.TRIANGLE_STRIP, instances=len(B)); self.w.ms.depth_mask = self.w.refl.depth_mask = True
         if L:
-            A = np.array(L[:1200], "f4")
+            A = np.array(L[:2000], "f4")
             ctx.blend_func = moderngl.ONE, moderngl.ONE; ctx.enable(moderngl.PROGRAM_POINT_SIZE); self.w.ms.depth_mask = self.w.refl.depth_mask = False
             self.light_buf.orphan(); self.light_buf.write(A.tobytes()); self.p_light["px_scale"].value = px; self.p_light["gain"].value = gain; self.light_va.render(moderngl.POINTS, vertices=len(A))
             self.w.ms.depth_mask = self.w.refl.depth_mask = True

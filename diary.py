@@ -21,21 +21,32 @@ def season_of(d): return (d.month - 1) // 3
 def day_of(d): return (d - dt.date(d.year, season_of(d) * 3 + 1, 1)).days          # 0 = the first day of the season
 
 
+def number(x):
+    try: return float(x)
+    except (TypeError, ValueError): return 0.0
+
+
 class Save:
-    """days: {date: (done, note)}   wishes: [(text, done, note)]"""
-    def __init__(self, days=None, wishes=None):
-        self.days, self.wishes = days or {}, wishes or []
+    """days: {date: (done, note, mood 1-5 or 0)}   wishes: [(text, done, note)]   goals: [(text, 0..1, note)]"""
+    def __init__(self, days=None, wishes=None, goals=None):
+        self.days, self.wishes, self.goals = days or {}, wishes or [], goals or []
 
     @classmethod
     def read(cls, raw):
         days = {}
-        for d, done, note in raw.get("days", []):
+        for d, done, note, *more in raw.get("days", []):
+            mood = number(more[0]) if more else 0; mood = int(round(mood)) if 1 <= mood <= 5 else 0
             d = dt.date.fromisoformat(str(d)[:10])
-            if d.year == YEAR and (done is True or str(note).strip()): days[d] = (done is True, " ".join(str(note).split()))
-        return cls(days, [(str(w[0]).strip(), w[1] is True, " ".join(str(w[2]).split())) for w in raw.get("wishes", []) if str(w[0]).strip()])
+            if d.year == YEAR and (done is True or str(note).strip() or mood): days[d] = (done is True, " ".join(str(note).split()), mood)
+        return cls(days, [(str(w[0]).strip(), w[1] is True, " ".join(str(w[2]).split())) for w in raw.get("wishes", []) if str(w[0]).strip()],
+                   [(str(g[0]).strip(), max(0.0, min(1.0, number(g[1]) / (100 if number(g[1]) > 1 else 1))), " ".join(str(g[2]).split())) for g in raw.get("goals", []) if str(g[0]).strip()])
+
+    def mood(self):
+        """how the newest day that has a score felt: 1-5, or 0 when there is none"""
+        return next((self.days[d][2] for d in sorted(self.days, reverse=True) if self.days[d][2]), 0)
 
     def raw(self):
-        return {"days": [[d.isoformat(), a, b] for d, (a, b) in sorted(self.days.items())], "wishes": [list(w) for w in self.wishes]}
+        return {"days": [[d.isoformat(), *v] for d, v in sorted(self.days.items())], "wishes": [list(w) for w in self.wishes], "goals": [list(g) for g in self.goals]}
 
     def season(self, s):
         """{day of the season: (date, done, note)}"""
@@ -103,5 +114,6 @@ def demo(n=34):
     days = {}
     for i in range(n):
         d = dt.date(YEAR, 1, 1) + dt.timedelta(days=i)
-        if i % 7 not in (5, 6): days[d] = (True, notes[i % 3] if i % 2 == 0 else "")
-    return Save(days, [("Жишээ хүсэл: далай харах", True, ""), ("Жишээ хүсэл: дуртай үнэртэй ус", True, ""), ("Жишээ хүсэл: биелээгүй", False, "")])
+        if i % 7 not in (5, 6): days[d] = (True, notes[i % 3] if i % 2 == 0 else "", 1 if i % 6 == 2 and i < 30 else (4, 5, 3, 5)[i % 4])
+    return Save(days, [("Жишээ хүсэл: далай харах", True, ""), ("Жишээ хүсэл: дуртай үнэртэй ус", True, ""), ("Жишээ хүсэл: биелээгүй", False, "")],
+                [("Жишээ зорилго: биелсэн", 1.0, ""), ("Жишээ зорилго: талдаа орсон", 0.55, ""), ("Жишээ зорилго: бас биелсэн", 1.0, ""), ("Жишээ зорилго: дөнгөж эхэлсэн", 0.1, ""), ("Жишээ зорилго: ойртсон", 0.8, "")])

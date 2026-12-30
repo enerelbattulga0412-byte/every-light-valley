@@ -9,16 +9,17 @@ Made by **[@arpita_techai](https://instagram.com/arpita_techai)**.
 ## ✨ What's inside
 - 🏔️ a whole landscape generated from noise: river bed, hills, snowy mountains
 - 🌊 a river that mirrors the world above it, with a golden path of sunlight
-- 🌸 19 cherry trees, 80,000 flowers and 220,000 blades of grass that move in the wind
-- 🪷 800 lotus with a golden shine that travels over every petal, and lily pads
-- 💧 clear turquoise water with a sunlit river bed, wind ripples and foam along the banks
-- 🌺 oleander bushes, mossy rocks, stone landings with rope railings, old pines leaning over the river
-- 🌼 the flowers of floating-flower-garden along both banks: four shapes, six colours, blinking like fairy lights; click the bank to walk among them
+- 🌸 cherry trees, cosmos, daisies, anemones, lupins and grass: every plant is a 3D model that moves in the wind and gives way when you walk through
+- 🪷 lotus and lily pads, each one modelled, rocking on the water
+- 🧚 a 3D fairy with a flower crown and a petal dress; she turns to you when she reads
+- 🦋 butterflies, rising paper lanterns, falling petals, fireflies
+- ☀️ a real sky: sunlight scattered by the air, clouds, sun shadows, light shining through petals and leaves
+- 💧 clear water with ripples and foam that mirrors the world, wet stones, rain and mist
+- 🌺 oleander bushes, rocks, stone landings with rope railings, old pines leaning over the river
 - 🌙 a time bar: sunrise, day, sunset, and a night with moon, stars and milky way
-- 🏮 420 lanterns rising into the sky, 5,000 fireflies, 150 butterflies, falling petals
-- ☁️ the cloud sea you fall through, bloom and sun rays at the end
+- ☁️ the cloud sea you fall through at the beginning
 
-Everything is drawn with **Python + ModernGL (OpenGL 3.3)**. The only images are a few painted sprites (flower, lotus, cherry blossom, lantern, butterfly) and the sunset sky in `assets/`.
+Everything is drawn with **Python + ModernGL (OpenGL 3.3)**. The models come from Blender scripts in `tools/`.
 
 ## Run it
 You need **Python 3.10+**.
@@ -34,7 +35,7 @@ The opening flight brings you down to the river, then you travel by yourself, li
 - **hold the left button** fly forward, steer with the mouse (hold longer = faster) · **hold the right button** go back
 - **move the mouse** look around · **wheel** rise / come down
 - **click** a glowing lotus, a stone lantern, a rare flower or a season gate: the fairy goes there
-- **top left corner** read the Google Sheet again · **bottom edge** time of day, and a round button for the opening flight
+- **top left corner** read the Google Sheet again · **speaker, top right** sound on / off · **bottom edge** time of day, and a round button for the opening flight
 - keys, if you like: **W A S D** or arrows, **Shift** faster, **R** read the sheet, **M** sound
 
 **Space** pause · **F** fullscreen · **Esc** close
@@ -47,16 +48,29 @@ The Google Sheet «2027 Өөрийгөө туршиж үзэх жил» is the s
 | `Өдрүүд`: «Хийсэн» ticked | one more of the 90 stone lanterns up the hill is lit |
 | `Өдрүүд`: «Тэмдэглэл» written | a glowing lotus on the river; come close to read it |
 | `Хүслүүд`: «Биелсэн» ticked | a bright star, a falling star at night and a rare flower |
+| `Өдрүүд`: «Сэтгэл санаа» 1–5 | the weather: 4–5 clear water, sun and butterflies · 1–2 soft rain and mist |
+| `Зорилгууд`: «Явц» | a light over the pavilion that grows; at 100% a column of light rises from the hilltop tower |
 | more than 3 days without a word | the light slowly fades |
 | a new day arrives | light comes down on its lantern, a butterfly leads you there |
 
-Four gates on the left bank open the four seasons. Try it with made-up days: `python main.py --demo`
+Four gates on the left bank open the four seasons: I blossom, II green, III gold, IV snow. The new season spreads over the valley as a wave of light
+and climbs the big cherry tree on the island from its roots. Try it with made-up days: `python main.py --demo`
 
 **Connect the sheet (once):** in the sheet open Extensions → Apps Script, paste `sheet_link.gs`, then Deploy → New deployment → Web app,
 *Execute as: Me*, *Who has access: Anyone*. Save the address that ends in `/exec` in a file called `sheet_link.txt` next to `main.py`.
 Anyone who has that address can read your notes, so keep it to yourself. `sheet_link.txt` and `save.json` are in `.gitignore`.
 
-Slow laptop? Lower the numbers in `QUALITY` at the top of `valley.py` (grass and flowers first).
+## The 3D models
+Everything is made in Blender, with vertex colours and no textures:
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/build_models.py   # gates, lanterns, bridge ...
+/Applications/Blender.app/Contents/MacOS/Blender -b --factory-startup -P tools/build_nature.py   # plants, animals, rocks, fairy
+```
+They write `assets/models/*.obj` and `tools/*.blend`, which you can open and change by hand: export the changed object as OBJ
+(Forward -Z, Up Y, Colors on, Triangulated) over the old file, and the open game shows it at once. Material `core` is the part that lights up.
+The cherry tree and its climbing seasons come from "One tree · four seasons" by @arpita_techai.
+
+Slow laptop? Lower the numbers in `QUALITY` at the top of `valley.py` (grass and flowers first), or `SHARP` in `main.py`.
 
 ## Save it as a video
 ```bash
@@ -67,12 +81,13 @@ python render.py 5.5 10.0     # stills at those seconds
 
 ## Files
 - `story.py`: lanterns, letters, wishes, gates, fairy, butterfly
+- `models.py`, `assets/models/`: the 3D models · `tools/`: makes them in Blender
 - `diary.py`: reads the sheet and keeps the last copy · `sheet_link.gs`: the script for the sheet
 - `sound.py`: river, wind and bells, made from numbers
 - `valley.py` — the whole world: land, river, camera journey, shaders
 - `main.py` — opens the window
 - `render.py` — saves video / stills
-- `assets/` — the painted sprites and the sunset sky
+- `assets/` — models, stone and rope textures, the small lantern icon
 
 ## Change it
 - the journey: edit `KEYS` in `valley.py` (time, distance down the river, height, where the camera looks)
